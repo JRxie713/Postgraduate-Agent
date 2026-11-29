@@ -4,6 +4,7 @@ import com.demo.scaffoldbackend.schoolanalytics.service.HeatAggregatorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -30,16 +31,19 @@ public class SchoolHeatStreamConsumer {
         this.objectMapper = objectMapper;
     }
 
-    @KafkaListener(topics = SchoolBehaviorProducer.TOPIC, groupId = GROUP_ID)
-    public void onBehaviorEvent(String payload) {
+    @KafkaListener(topics = SchoolBehaviorProducer.TOPIC, groupId = GROUP_ID,
+            containerFactory = "schoolAnalyticsKafkaListenerContainerFactory")
+    public void onBehaviorEvent(String payload, Acknowledgment acknowledgment) {
         try {
             SchoolBehaviorEvent event = objectMapper.readValue(payload, SchoolBehaviorEvent.class);
-            aggregator.accumulate(event);
+            // 位点延迟到 5 秒微批落库成功后再提交；这里只把消息与 ack 一起进内存窗口
+            aggregator.accumulate(event, acknowledgment);
             log.debug("流式计算收到事件：type={}, school={}, user={}",
                     event.getEventType(), event.getSchoolName(), event.getUserId());
         } catch (Exception e) {
-            // 单条脏消息不应阻塞后续消费，记录下来后跳过
+            // 单条脏消息不应阻塞后续消费，记录下来后跳过并提交位点
             log.warn("埋点消息解析失败，已跳过：{}", e.getMessage());
+            acknowledgment.acknowledge();
         }
     }
 }

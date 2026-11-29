@@ -3,6 +3,7 @@ package com.demo.scaffoldbackend.schoolanalytics.controller;
 import com.demo.scaffoldbackend.common.result.Result;
 import com.demo.scaffoldbackend.schoolanalytics.dto.SubscriptionDTO;
 import com.demo.scaffoldbackend.schoolanalytics.service.SchoolSubscriptionService;
+import com.demo.scaffoldbackend.schoolanalytics.support.CurrentUser;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SubscriptionVO;
 import com.demo.scaffoldbackend.vo.PolicyNoticeVO;
 import jakarta.validation.Valid;
@@ -41,13 +42,14 @@ public class SchoolSubscriptionController {
 
     /** 我的订阅 */
     @GetMapping("/subscriptions")
-    public Result<List<SubscriptionVO>> subscriptions(@RequestParam Integer userId) {
-        return Result.success(subscriptionService.list(userId));
+    public Result<List<SubscriptionVO>> subscriptions(@RequestParam(required = false) Integer userId) {
+        return Result.success(subscriptionService.list(CurrentUser.resolve(userId)));
     }
 
     /** 新增 / 恢复订阅 */
     @PostMapping("/subscriptions")
     public Result<SubscriptionVO> subscribe(@Valid @RequestBody SubscriptionDTO dto) {
+        dto.setUserId(CurrentUser.resolve(dto.getUserId()));
         return Result.success(subscriptionService.subscribe(dto));
     }
 
@@ -55,6 +57,6 @@ public class SchoolSubscriptionController {
     @DeleteMapping("/subscriptions/{id}")
     public Result<Boolean> unsubscribe(@PathVariable Long id,
                                        @RequestParam(required = false) Integer userId) {
-        return Result.success(subscriptionService.unsubscribe(id, userId));
+        return Result.success(subscriptionService.unsubscribe(id, CurrentUser.resolve(userId)));
     }
 }

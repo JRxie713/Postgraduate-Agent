@@ -73,7 +73,7 @@ frontend/src/features/school-analytics/
   → 看板接口读取 Redis / DB
 ```
 
-为什么是 5 秒微批：埋点是高频弱一致写入，逐条写 Redis/MySQL 会放大 IO；先内存合并再批量刷出，既降写放大，也让「同校同小时」的统计具备幂等条件（同一条窗口重复刷出不会翻倍，因为按小时表累加前先查现值）。
+为什么是 5 秒微批：埋点是高频弱一致写入，逐条写 Redis/MySQL 会放大 IO；先内存合并再批量刷出，既降写放大，也让「同校同小时」的统计可以按小时表累加。刷出失败时整批窗口会放回内存，下个 5 秒重试，Kafka 位点只在 MySQL 事务提交后确认。
 
 ## 4. 表设计
 
@@ -91,7 +91,7 @@ frontend/src/features/school-analytics/
 | Key | 类型 | 说明 | 过期 |
 |---|---|---|---|
 | `school:analytics:heat:{yyyy-MM-dd}` | ZSet | 今日院校热度榜 | 7 天 |
-| `school:analytics:stat:{yyyy-MM-dd-HH}` | Hash | 小时明细（VIEW/FAVORITE/...） | 48 小时 |
+| `school:analytics:stat:{yyyy-MM-dd-HH}` | Hash | 小时明细（VIEW/FAVORITE/...），按事件时间归小时 | 48 小时 |
 | `school:analytics:daily:VIEW:{date}` 等 | Hash | 日汇总，排行榜明细直读 | 7 天 |
 | `school:analytics:trend:{school}:{date}` | Hash | 分钟桶 → 增量 JSON | 3 天 |
 | `school:analytics:region:{date}` | ZSet | 地区热度 | 7 天 |
@@ -109,11 +109,11 @@ frontend/src/features/school-analytics/
 | GET | `/api/school/heat/ranking` | 今日热度排行 |
 | GET | `/api/school/heat/regions` | 地区热度 |
 | GET | `/api/school/heat/trend?school=&minutes=` | 分钟级趋势 |
-| GET | `/api/school/heat/profile/{userId}` | 实时行为画像 |
-| GET | `/api/school/heat/runtime` | 消费组、已消费事件数 |
-| GET / PUT | `/api/school/event-log-config` | 埋点配置查询 / 修改（立即生效） |
+| GET | `/api/school/heat/profile/{userId}` | 实时行为画像（仅本人或管理员） |
+| GET | `/api/school/heat/runtime` | 消费组、已消费事件数（仅 ADMIN） |
+| GET / PUT | `/api/school/event-log-config` | 埋点配置查询 / 修改（仅 ADMIN，立即生效） |
 | GET | `/api/policies?noticeType=` | 政策列表 |
-| GET / POST / DELETE | `/api/policies/subscriptions` | 订阅查询 / 新增 / 取消 |
+| GET / POST / DELETE | `/api/policies/subscriptions` | 订阅查询 / 新增 / 取消（userId 强制取登录态） |
 
 ## 7. 推荐规则
 
@@ -130,10 +130,17 @@ frontend/src/features/school-analytics/
 
 - `event_log_config` 每行控制一类事件；
 - 接入层先查内存缓存（60 秒兜底刷新），`enabled=false` 或采样率 0 时直接丢弃，既不写日志也不进 Kafka；
-- 日志级别变更通过 `org.apache.logging.log4j.core.config.Configurator.setLevel("SCHOOL_BEHAVIOR_EVENT", level)` 运行时生效，不用重启；
+- 每类事件使用独立子 logger：`SCHOOL_BEHAVIOR_EVENT.VIEW`、`.SEARCH`……配置变更时对各自的 logger 调 `Configurator.setLevel`，调 DEBUG/OFF 只影响该类事件，不会互相覆盖；
 - 结构化日志是一行 JSON，字段固定（logType / eventId / userId / eventType / school / weight / eventTime …），方便后续 Filebeat 采集。
 
 项目日志实现是 Log4j2（`log4j2.xml`），不是 Logback，所以这里用 Log4j2 的 Configurator 而不是 Spring 的 LoggingSystem。
+
+## 8.1 鉴权与可靠性
+
+- 埋点、推荐、对比、订阅接口里的 `userId` 一律由后端从 JWT 登录态解析，普通用户传别人的 ID 会被覆盖；
+- 画像只能查本人，订阅只能查/删本人；`heat/runtime` 与 `event-log-config` 标注 `@PreAuthorize("hasRole('ADMIN')")`；
+- Kafka 消费端关闭 `enable.auto.commit`，使用 `MANUAL_IMMEDIATE`；事件进入 5 秒内存窗口，MySQL 事务提交成功后才 `ack`；
+- 刷出前原子交换窗口，避免消费线程与刷出线程互相覆盖；MySQL 失败整批回放重试，Redis 失败只告警（MySQL 已持久化）。
 
 ## 9. 运行步骤
 
