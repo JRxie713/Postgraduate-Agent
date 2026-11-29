@@ -10,6 +10,7 @@ import com.demo.scaffoldbackend.schoolanalytics.service.HeatAggregatorService;
 import com.demo.scaffoldbackend.schoolanalytics.service.SchoolBehaviorService;
 import com.demo.scaffoldbackend.schoolanalytics.service.SchoolHeatQueryService;
 import com.demo.scaffoldbackend.schoolanalytics.service.SchoolRecommendService;
+import com.demo.scaffoldbackend.schoolanalytics.support.CurrentUser;
 import com.demo.scaffoldbackend.schoolanalytics.vo.BehaviorProfileVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.EventIngestVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.EventLogConfigVO;
@@ -19,6 +20,7 @@ import com.demo.scaffoldbackend.schoolanalytics.vo.RecommendResultVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SchoolCompareVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SchoolOptionVO;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -69,18 +71,21 @@ public class SchoolAnalyticsController {
     /** 冲稳保推荐 */
     @PostMapping("/recommend")
     public Result<RecommendResultVO> recommend(@Valid @RequestBody RecommendQueryDTO dto) {
+        dto.setUserId(CurrentUser.resolve(dto.getUserId()));
         return Result.success(recommendService.recommend(dto));
     }
 
     /** 院校横向对比 */
     @PostMapping("/compare")
     public Result<List<SchoolCompareVO>> compare(@Valid @RequestBody SchoolCompareDTO dto) {
+        dto.setUserId(CurrentUser.resolve(dto.getUserId()));
         return Result.success(recommendService.compare(dto));
     }
 
     /** 前端埋点上报：浏览、搜索、收藏、取消收藏、对比、政策点击、停留 */
     @PostMapping("/events")
     public Result<EventIngestVO> events(@Valid @RequestBody SchoolBehaviorEventDTO dto) {
+        dto.setUserId(CurrentUser.resolve(dto.getUserId()));
         return Result.success(behaviorService.ingest(dto));
     }
 
@@ -108,10 +113,12 @@ public class SchoolAnalyticsController {
     /** 用户实时行为画像（由流式计算增量维护） */
     @GetMapping("/heat/profile/{userId}")
     public Result<BehaviorProfileVO> profile(@PathVariable Integer userId) {
+        CurrentUser.assertSelfOrAdmin(userId);
         return Result.success(heatQueryService.profile(userId));
     }
 
     /** 流计算链路运行状态：已消费事件数，用于演示「数据确实流过去了」 */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/heat/runtime")
     public Result<Map<String, Object>> runtime() {
         Map<String, Object> data = new LinkedHashMap<>();
@@ -122,12 +129,14 @@ public class SchoolAnalyticsController {
     }
 
     /** 查询埋点日志配置 */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/event-log-config")
     public Result<List<EventLogConfigVO>> eventLogConfig() {
         return Result.success(configService.list());
     }
 
     /** 修改埋点开关 / 采样率 / 日志级别，立即生效 */
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/event-log-config")
     public Result<EventLogConfigVO> updateEventLogConfig(@Valid @RequestBody EventLogConfigDTO dto) {
         return Result.success(configService.update(dto));

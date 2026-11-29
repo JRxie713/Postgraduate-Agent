@@ -28,8 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * <ol>
  *   <li>维护每种事件的开关、采样率、日志级别（落库 event_log_config）；</li>
  *   <li>把配置缓存到内存，埋点接入层每来一条事件只做一次内存判断；</li>
- *   <li>配置变更时通过 log4j2 Configurator 热更新 SCHOOL_BEHAVIOR_EVENT 这个 logger 的级别，
- *       不需要重启服务。</li>
+ *   <li>配置变更时通过 log4j2 Configurator 热更新「每类事件各自的子 logger」级别，
+ *       不需要重启服务，也不会互相覆盖。</li>
  * </ol>
  */
 @Service
@@ -135,6 +135,7 @@ public class EventLogConfigService {
                 cache.put(type, defaultConfig(type));
             }
             loadedAt = System.currentTimeMillis();
+            applyAllLogLevels();
             return;
         }
         cache.clear();
@@ -168,7 +169,8 @@ public class EventLogConfigService {
     private void applyLogLevel(EventLogConfig config) {
         try {
             Level level = Level.valueOf(normalizeLevel(config.getLogLevel()));
-            Configurator.setLevel(BehaviorEventLogWriter.LOGGER_NAME, level);
+            // 每类事件一个独立子 logger，避免 7 类事件互相覆盖级别
+            Configurator.setLevel(BehaviorEventLogWriter.loggerName(config.getEventType()), level);
         } catch (Exception e) {
             log.warn("日志级别热更新失败：type={}, level={}, 原因={}",
                     config.getEventType(), config.getLogLevel(), e.getMessage());

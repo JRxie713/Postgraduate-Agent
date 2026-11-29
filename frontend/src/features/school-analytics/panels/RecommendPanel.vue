@@ -164,8 +164,8 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
-import { behaviorProfile, recommendSchools } from '../api'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { behaviorProfile, recommendSchools, schoolOptions } from '../api'
 import { track, trackStayOnLeave } from '../track'
 
 const props = defineProps({
@@ -173,7 +173,19 @@ const props = defineProps({
 })
 const emit = defineEmits(['compare'])
 
-const regions = ['四川', '重庆', '陕西', '湖北', '上海', '浙江', '江苏', '北京']
+const regions = ref([])
+
+onMounted(async () => {
+  try {
+    const res = await schoolOptions()
+    if (res.code === 200) {
+      const names = new Set((res.data || []).map((item) => item.region).filter((r) => r && r !== '其他'))
+      regions.value = Array.from(names).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+    }
+  } catch {
+    // 地区选项加载失败不阻塞推荐表单，仍可切「不限」
+  }
+})
 
 const form = reactive({
   major: '计算机科学与技术',

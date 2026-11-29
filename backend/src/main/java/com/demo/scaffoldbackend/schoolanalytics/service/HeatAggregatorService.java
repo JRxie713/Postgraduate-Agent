@@ -10,8 +10,11 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -23,9 +26,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 热度流式聚合器（第 5 组核心）
@@ -36,6 +38,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>为什么用微批而不是逐条写库：埋点是高频写、弱一致场景，逐条写 Redis/MySQL
  * 会把 IO 放大数倍；把 5 秒内同一院校的事件先在内存里合并，再一次写出去，
  * 既降低写放大，也让「同一院校 + 同一小时」的统计天然具备幂等条件。</p>
+ *
+ * <p>并发与可靠性约定：消费线程与刷出线程通过 windowLock 原子交换窗口，
+ * 不会出现「窗口已被摘走、旧对象还在被 add」的丢计数；MySQL 写入放在事务里，
+ * 失败时把整批窗口放回内存并在下一个 5 秒重试，Kafka 位点只在事务提交后 ack。</p>
  */
 @Service
 public class HeatAggregatorService {
@@ -51,15 +57,24 @@ public class HeatAggregatorService {
     private final SchoolHeatStatMapper heatStatMapper;
     private final SchoolBehaviorEventMapper behaviorMapper;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
 
-    /** 院校 -> 5 秒窗口内的增量计数 */
-    private final Map<String, Counters> schoolWindow = new ConcurrentHashMap<>();
+    /** 保护窗口与事件缓冲区，消费线程累加、刷出线程交换都必须持锁 */
+    private final Object windowLock = new Object();
+
+    /** 防止定时刷出与 @PreDestroy 同时执行 */
+    private final ReentrantLock flushLock = new ReentrantLock();
+
+    private volatile boolean shuttingDown = false;
+
+    /** key = 院校 + "|" + 事件小时，保证 23:59 的事件不会被算进次日 */
+    private Map<String, Counters> schoolWindow = new LinkedHashMap<>();
 
     /** 用户 -> 画像增量（Redis Hash 与院校兴趣 ZSet） */
-    private final Map<Integer, UserWindow> userWindow = new ConcurrentHashMap<>();
+    private Map<Integer, UserWindow> userWindow = new LinkedHashMap<>();
 
-    /** 待落库的原始事件，和窗口一起批量刷出 */
-    private final ConcurrentLinkedQueue<SchoolBehaviorEvent> eventBuffer = new ConcurrentLinkedQueue<>();
+    /** 待落库的原始事件（带 Kafka ack），和窗口一起批量刷出 */
+    private List<PendingEvent> eventBuffer = new ArrayList<>();
 
     /** 已消费事件总数，供健康检查与演示观察 */
     private final AtomicLong consumedTotal = new AtomicLong();
@@ -67,68 +82,74 @@ public class HeatAggregatorService {
     public HeatAggregatorService(StringRedisTemplate redis,
                                  SchoolHeatStatMapper heatStatMapper,
                                  SchoolBehaviorEventMapper behaviorMapper,
-                                 ObjectMapper objectMapper) {
+                                 ObjectMapper objectMapper,
+                                 PlatformTransactionManager transactionManager) {
         this.redis = redis;
         this.heatStatMapper = heatStatMapper;
         this.behaviorMapper = behaviorMapper;
         this.objectMapper = objectMapper;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    /** Kafka 消费线程调用：只做内存累加，不产生 IO */
-    public void accumulate(SchoolBehaviorEvent event) {
+    /** Kafka 消费线程调用：只做内存累加，不产生 IO；ack 延迟到落库成功 */
+    public void accumulate(SchoolBehaviorEvent event, Acknowledgment acknowledgment) {
         if (event == null || event.getEventType() == null) {
+            if (acknowledgment != null) {
+                acknowledgment.acknowledge();
+            }
             return;
         }
         int weight = event.getWeight() == null ? 1 : event.getWeight();
         String school = event.getSchoolName();
-        if (school != null && !school.isBlank()) {
-            Counters counters = schoolWindow.computeIfAbsent(school, k -> new Counters());
-            counters.add(event.getEventType(), weight, event.getDurationMs() == null ? 0 : event.getDurationMs());
-            if (event.getRegion() != null && !event.getRegion().isBlank()) {
-                counters.region = event.getRegion();
+        LocalDateTime eventTime = toLocalDateTime(event.getEventTime());
+
+        synchronized (windowLock) {
+            if (school != null && !school.isBlank()) {
+                String bucketKey = school + "|" + eventTime.format(HOUR);
+                Counters counters = schoolWindow.computeIfAbsent(bucketKey, k -> new Counters());
+                counters.school = school;
+                counters.eventTime = eventTime;
+                counters.add(event.getEventType(), weight,
+                        event.getDurationMs() == null ? 0 : event.getDurationMs());
+                if (event.getRegion() != null && !event.getRegion().isBlank()) {
+                    counters.region = event.getRegion();
+                }
             }
+            if (event.getUserId() != null) {
+                UserWindow window = userWindow.computeIfAbsent(event.getUserId(), k -> new UserWindow());
+                window.add(event, weight);
+            }
+            eventBuffer.add(new PendingEvent(event, acknowledgment));
         }
-        if (event.getUserId() != null) {
-            UserWindow window = userWindow.computeIfAbsent(event.getUserId(), k -> new UserWindow());
-            window.add(event, weight);
-        }
-        eventBuffer.offer(event);
         consumedTotal.incrementAndGet();
     }
 
     /** 每 5 秒把窗口刷入 Redis 与 MySQL；单机演示足够，多实例部署时应改为分区消费 */
     @Scheduled(initialDelay = 5000, fixedDelay = 5000)
     public void flush() {
-        if (schoolWindow.isEmpty() && eventBuffer.isEmpty()) {
+        if (shuttingDown) {
+            return;
+        }
+        if (!flushLock.tryLock()) {
             return;
         }
         try {
-            Map<String, Counters> snapshot = drainSchoolWindow();
-            Map<Integer, UserWindow> userSnapshot = drainUserWindow();
-            List<SchoolBehaviorEvent> events = drainEvents();
-
-            if (!snapshot.isEmpty()) {
-                writeRedis(snapshot);
-                writeDatabase(snapshot);
-            }
-            if (!userSnapshot.isEmpty()) {
-                writeUserProfile(userSnapshot);
-            }
-            if (!events.isEmpty()) {
-                persistEvents(events);
-            }
-            log.info("热度窗口已刷出：院校 {} 所，事件 {} 条，累计消费 {} 条",
-                    snapshot.size(), events.size(), consumedTotal.get());
-        } catch (Exception e) {
-            // 聚合属于旁路统计，失败不能让定时任务中断
-            log.error("热度窗口刷出失败：{}", e.getMessage(), e);
+            flushInternal();
+        } finally {
+            flushLock.unlock();
         }
     }
 
-    /** 应用关闭前尽量把窗口落盘 */
+    /** 应用关闭前尽量把窗口落盘，等正在执行的刷出结束后再刷一次 */
     @PreDestroy
     public void flushOnShutdown() {
-        flush();
+        shuttingDown = true;
+        flushLock.lock();
+        try {
+            flushInternal();
+        } finally {
+            flushLock.unlock();
+        }
     }
 
     /** 已消费事件数，供接口展示链路是否在流动 */
@@ -136,49 +157,108 @@ public class HeatAggregatorService {
         return consumedTotal.get();
     }
 
+    private void flushInternal() {
+        Batch batch = drain();
+        if (batch.isEmpty()) {
+            return;
+        }
+
+        // 1) MySQL 事务：小时统计 + 事件明细，要么全成功，要么全回滚
+        try {
+            transactionTemplate.executeWithoutResult(status -> {
+                writeDatabase(batch.schools);
+                persistEvents(batch.events);
+            });
+        } catch (Exception e) {
+            // 失败：把整批窗口放回内存，下一个 5 秒重试；Kafka 位点未提交，进程崩溃也能重放
+            requeue(batch);
+            log.error("热度窗口落库失败，已放回内存等待重试：院校 {} 所，事件 {} 条，原因={}",
+                    batch.schools.size(), batch.events.size(), e.getMessage(), e);
+            return;
+        }
+
+        // 2) 事务提交成功后再提交 Kafka 位点，Event 不会因为 5 秒窗口丢失
+        acknowledge(batch.events);
+
+        // 3) Redis 是实时看板缓存，失败不回滚 MySQL，只记录告警
+        try {
+            writeRedis(batch.schools);
+        } catch (Exception e) {
+            log.error("Redis 热度写入失败（MySQL 已落库，不回滚）：{}", e.getMessage(), e);
+        }
+
+        // 4) 用户画像只存在 Redis，失败单独放回，避免画像增量丢失
+        try {
+            writeUserProfile(batch.users);
+        } catch (Exception e) {
+            requeueUsers(batch.users);
+            log.error("用户画像刷出失败，已放回内存等待重试：{}", e.getMessage(), e);
+        }
+
+        log.info("热度窗口已刷出：院校 {} 个窗口，事件 {} 条，累计消费 {} 条",
+                batch.schools.size(), batch.events.size(), consumedTotal.get());
+    }
+
     // ================= 窗口快照 =================
 
-    private Map<String, Counters> drainSchoolWindow() {
-        Map<String, Counters> snapshot = new LinkedHashMap<>();
-        for (Map.Entry<String, Counters> entry : schoolWindow.entrySet()) {
-            Counters counters = schoolWindow.remove(entry.getKey());
-            if (counters != null && counters.total() > 0) {
-                snapshot.put(entry.getKey(), counters);
-            }
+    /** 原子交换窗口：锁内只做 O(1) 换引用，消费线程马上可以继续累加新窗口 */
+    private Batch drain() {
+        synchronized (windowLock) {
+            Batch batch = new Batch(schoolWindow, userWindow, eventBuffer);
+            schoolWindow = new LinkedHashMap<>();
+            userWindow = new LinkedHashMap<>();
+            eventBuffer = new ArrayList<>();
+            return batch;
         }
-        return snapshot;
     }
 
-    private Map<Integer, UserWindow> drainUserWindow() {
-        Map<Integer, UserWindow> snapshot = new LinkedHashMap<>();
-        for (Map.Entry<Integer, UserWindow> entry : userWindow.entrySet()) {
-            UserWindow window = userWindow.remove(entry.getKey());
-            if (window != null) {
-                snapshot.put(entry.getKey(), window);
+    /** 落库失败时把整批窗口合并回当前窗口，等下一次刷出重试 */
+    private void requeue(Batch batch) {
+        synchronized (windowLock) {
+            for (Map.Entry<String, Counters> entry : batch.schools.entrySet()) {
+                Counters target = schoolWindow.computeIfAbsent(entry.getKey(), k -> new Counters());
+                target.mergeFrom(entry.getValue());
             }
+            for (Map.Entry<Integer, UserWindow> entry : batch.users.entrySet()) {
+                UserWindow target = userWindow.computeIfAbsent(entry.getKey(), k -> new UserWindow());
+                target.mergeFrom(entry.getValue());
+            }
+            eventBuffer.addAll(batch.events);
         }
-        return snapshot;
     }
 
-    private List<SchoolBehaviorEvent> drainEvents() {
-        List<SchoolBehaviorEvent> list = new ArrayList<>();
-        SchoolBehaviorEvent event;
-        while (list.size() < 5000 && (event = eventBuffer.poll()) != null) {
-            list.add(event);
+    private void requeueUsers(Map<Integer, UserWindow> users) {
+        synchronized (windowLock) {
+            for (Map.Entry<Integer, UserWindow> entry : users.entrySet()) {
+                UserWindow target = userWindow.computeIfAbsent(entry.getKey(), k -> new UserWindow());
+                target.mergeFrom(entry.getValue());
+            }
         }
-        return list;
+    }
+
+    private void acknowledge(List<PendingEvent> events) {
+        for (PendingEvent pending : events) {
+            if (pending.acknowledgment == null) {
+                continue;
+            }
+            try {
+                pending.acknowledgment.acknowledge();
+            } catch (Exception e) {
+                log.warn("Kafka 位点提交失败（数据已落库，重启后可能重复消费）：{}", e.getMessage());
+            }
+        }
     }
 
     // ================= Redis 实时层 =================
 
     private void writeRedis(Map<String, Counters> snapshot) {
-        String date = LocalDate.now(ZONE).format(DATE);
-        String hourKey = LocalDateTime.now(ZONE).format(HOUR);
-        String minute = LocalDateTime.now(ZONE).format(MINUTE);
-
         for (Map.Entry<String, Counters> entry : snapshot.entrySet()) {
-            String school = entry.getKey();
             Counters c = entry.getValue();
+            String school = c.school == null ? entry.getKey() : c.school;
+            LocalDateTime eventTime = c.eventTime == null ? LocalDateTime.now(ZONE) : c.eventTime;
+            String date = eventTime.toLocalDate().format(DATE);
+            String hourKey = eventTime.format(HOUR);
+            String minute = eventTime.format(MINUTE);
 
             // 1) 今日热度榜（ZSet）
             String heatKey = "school:analytics:heat:" + date;
@@ -197,11 +277,18 @@ public class HeatAggregatorService {
             redis.expire(statKey, java.time.Duration.ofHours(48));
 
             // 3) 日汇总计数（Hash），排行榜直接读取，避免扫全部小时键
-            incrementHash("school:analytics:daily:VIEW:" + date, school, c.view);
-            incrementHash("school:analytics:daily:SEARCH:" + date, school, c.search);
-            incrementHash("school:analytics:daily:FAVORITE:" + date, school, c.favorite);
-            incrementHash("school:analytics:daily:COMPARE:" + date, school, c.compare);
-            redis.expire("school:analytics:daily:VIEW:" + date, java.time.Duration.ofDays(7));
+            String viewKey = "school:analytics:daily:VIEW:" + date;
+            String searchKey = "school:analytics:daily:SEARCH:" + date;
+            String favoriteKey = "school:analytics:daily:FAVORITE:" + date;
+            String compareKey = "school:analytics:daily:COMPARE:" + date;
+            incrementHash(viewKey, school, c.view);
+            incrementHash(searchKey, school, c.search);
+            incrementHash(favoriteKey, school, c.favorite);
+            incrementHash(compareKey, school, c.compare);
+            redis.expire(viewKey, java.time.Duration.ofDays(7));
+            redis.expire(searchKey, java.time.Duration.ofDays(7));
+            redis.expire(favoriteKey, java.time.Duration.ofDays(7));
+            redis.expire(compareKey, java.time.Duration.ofDays(7));
 
             // 4) 分钟级趋势（Hash：分钟 -> JSON 增量）
             String trendKey = "school:analytics:trend:" + school + ":" + date;
@@ -209,9 +296,10 @@ public class HeatAggregatorService {
             redis.expire(trendKey, java.time.Duration.ofDays(3));
 
             // 5) 地区热度（ZSet）
-            if (entry.getValue().region != null && !entry.getValue().region.isBlank()) {
-                redis.opsForZSet().incrementScore("school:analytics:region:" + date,
-                        entry.getValue().region, c.score);
+            if (c.region != null && !c.region.isBlank()) {
+                String regionKey = "school:analytics:region:" + date;
+                redis.opsForZSet().incrementScore(regionKey, c.region, c.score);
+                redis.expire(regionKey, java.time.Duration.ofDays(7));
             }
         }
     }
@@ -251,10 +339,11 @@ public class HeatAggregatorService {
     // ================= MySQL 持久层 =================
 
     private void writeDatabase(Map<String, Counters> snapshot) {
-        LocalDateTime statHour = LocalDateTime.now(ZONE).withMinute(0).withSecond(0).withNano(0);
         for (Map.Entry<String, Counters> entry : snapshot.entrySet()) {
-            String school = entry.getKey();
             Counters c = entry.getValue();
+            String school = c.school == null ? entry.getKey() : c.school;
+            LocalDateTime eventTime = c.eventTime == null ? LocalDateTime.now(ZONE) : c.eventTime;
+            LocalDateTime statHour = eventTime.withMinute(0).withSecond(0).withNano(0);
 
             SchoolHeatStat stat = heatStatMapper.selectOne(new LambdaQueryWrapper<SchoolHeatStat>()
                     .eq(SchoolHeatStat::getSchoolName, school)
@@ -289,8 +378,9 @@ public class HeatAggregatorService {
         }
     }
 
-    private void persistEvents(List<SchoolBehaviorEvent> events) {
-        for (SchoolBehaviorEvent event : events) {
+    private void persistEvents(List<PendingEvent> events) {
+        for (PendingEvent pending : events) {
+            SchoolBehaviorEvent event = pending.event;
             SchoolBehaviorEventRecord record = new SchoolBehaviorEventRecord();
             record.setUserId(event.getUserId());
             record.setEventType(event.getEventType());
@@ -361,7 +451,9 @@ public class HeatAggregatorService {
         public long score;
 
         /** 仅在内存窗口内使用，不参与序列化 */
+        public transient String school;
         public transient String region;
+        public transient LocalDateTime eventTime;
 
         public void add(String eventType, int weight, int durationMs) {
             switch (eventType) {
@@ -377,6 +469,26 @@ public class HeatAggregatorService {
                 }
             }
             score += weight;
+        }
+
+        public void mergeFrom(Counters other) {
+            view += other.view;
+            search += other.search;
+            favorite += other.favorite;
+            cancel += other.cancel;
+            compare += other.compare;
+            policyClick += other.policyClick;
+            staySeconds += other.staySeconds;
+            score += other.score;
+            if (school == null) {
+                school = other.school;
+            }
+            if (region == null) {
+                region = other.region;
+            }
+            if (eventTime == null) {
+                eventTime = other.eventTime;
+            }
         }
 
         public long total() {
@@ -409,6 +521,46 @@ public class HeatAggregatorService {
             if (school != null && !school.isBlank() && weight != 0) {
                 schoolScores.merge(school, weight, Integer::sum);
             }
+        }
+
+        void mergeFrom(UserWindow other) {
+            view += other.view;
+            search += other.search;
+            favorite += other.favorite;
+            compare += other.compare;
+            policyClick += other.policyClick;
+            staySeconds += other.staySeconds;
+            for (Map.Entry<String, Integer> entry : other.schoolScores.entrySet()) {
+                schoolScores.merge(entry.getKey(), entry.getValue(), Integer::sum);
+            }
+        }
+    }
+
+    /** 一批待刷出的窗口快照 */
+    private static class Batch {
+        final Map<String, Counters> schools;
+        final Map<Integer, UserWindow> users;
+        final List<PendingEvent> events;
+
+        Batch(Map<String, Counters> schools, Map<Integer, UserWindow> users, List<PendingEvent> events) {
+            this.schools = schools;
+            this.users = users;
+            this.events = events;
+        }
+
+        boolean isEmpty() {
+            return schools.isEmpty() && users.isEmpty() && events.isEmpty();
+        }
+    }
+
+    /** 原始事件 + 对应的 Kafka 位点提交句柄 */
+    private static class PendingEvent {
+        final SchoolBehaviorEvent event;
+        final Acknowledgment acknowledgment;
+
+        PendingEvent(SchoolBehaviorEvent event, Acknowledgment acknowledgment) {
+            this.event = event;
+            this.acknowledgment = acknowledgment;
         }
     }
 }

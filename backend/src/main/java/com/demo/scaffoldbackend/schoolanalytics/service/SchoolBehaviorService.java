@@ -154,7 +154,7 @@ public class SchoolBehaviorService {
                 Instant.ofEpochMilli(event.getEventTime()), ZONE).format(TS));
         payload.put("extra", extra);
         try {
-            BehaviorEventLogWriter.write(logLevel, objectMapper.writeValueAsString(payload));
+            BehaviorEventLogWriter.write(event.getEventType(), logLevel, objectMapper.writeValueAsString(payload));
         } catch (Exception e) {
             log.warn("结构化埋点日志序列化失败：{}", e.getMessage());
         }

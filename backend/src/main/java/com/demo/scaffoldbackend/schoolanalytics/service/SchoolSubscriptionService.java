@@ -114,7 +114,7 @@ public class SchoolSubscriptionService {
         if (row == null) {
             throw new BusinessException(404, "订阅记录不存在");
         }
-        if (userId != null && !userId.equals(row.getUserId())) {
+        if (userId == null || !userId.equals(row.getUserId())) {
             throw new BusinessException(403, "只能取消自己的订阅");
         }
         subscriptionMapper.deleteById(id);
