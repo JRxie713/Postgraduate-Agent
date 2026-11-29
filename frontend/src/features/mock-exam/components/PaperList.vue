@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { listMockPapers, startMockExam } from '../api'
 
 const emit = defineEmits(['start'])
@@ -8,6 +8,18 @@ const papers = ref([])
 const loading = ref(false)
 const starting = ref(false)
 const message = ref('')
+const keyword = ref('')
+const subject = ref('')
+
+const subjects = computed(() => [...new Set(papers.value.map(paper => paper.examSubject).filter(Boolean))])
+const filteredPapers = computed(() => {
+  const term = keyword.value.trim().toLowerCase()
+  return papers.value.filter(paper => {
+    const matchesSubject = !subject.value || paper.examSubject === subject.value
+    const matchesKeyword = !term || `${paper.paperName} ${paper.description || ''}`.toLowerCase().includes(term)
+    return matchesSubject && matchesKeyword
+  })
+})
 
 async function loadPapers() {
   loading.value = true
@@ -46,8 +58,19 @@ onMounted(loadPapers)
     <p v-if="loading" class="empty">正在加载试卷…</p>
     <p v-else-if="papers.length === 0" class="empty">暂无可用试卷，请先在数据库中执行 03-mock-exam.sql 演示数据脚本。</p>
 
-    <div v-else class="cards">
-      <article v-for="paper in papers" :key="paper.id" class="paper-card">
+    <template v-else>
+      <div class="toolbar">
+        <input v-model="keyword" class="search" type="search" placeholder="搜索试卷名称或说明" aria-label="搜索试卷">
+        <select v-model="subject" class="filter" aria-label="按科目筛选">
+          <option value="">全部科目</option>
+          <option v-for="item in subjects" :key="item" :value="item">{{ item }}</option>
+        </select>
+      </div>
+      <p class="result-count">共 {{ papers.length }} 套，当前显示 {{ filteredPapers.length }} 套</p>
+      <p v-if="filteredPapers.length === 0" class="empty">没有符合条件的试卷，请更换关键词或科目。</p>
+
+      <div v-else class="cards">
+        <article v-for="paper in filteredPapers" :key="paper.id" class="paper-card">
         <div class="card-top">
           <span class="subject">{{ paper.examSubject || '综合' }}</span>
           <span class="total">{{ paper.totalScore }} 分</span>
@@ -61,8 +84,9 @@ onMounted(loadPapers)
         <button class="start" type="button" :disabled="starting" @click="start(paper)">
           {{ starting ? '正在生成考试…' : '开始模考' }}
         </button>
-      </article>
-    </div>
+        </article>
+      </div>
+    </template>
   </section>
 </template>
 
@@ -87,6 +111,33 @@ onMounted(loadPapers)
   border-radius: 12px;
   font-size: 13px;
   color: #7a869a;
+}
+.toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.search,
+.filter {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #dce4f0;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #25324a;
+  font-size: 14px;
+}
+.search:focus,
+.filter:focus {
+  outline: 2px solid #c9dcff;
+  border-color: #2f6fe4;
+}
+.result-count {
+  margin: 0 0 14px;
+  color: #7a869a;
+  font-size: 13px;
 }
 .cards {
   display: grid;
@@ -150,5 +201,10 @@ h2 {
 .start:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+@media (max-width: 560px) {
+  .toolbar {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
