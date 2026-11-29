@@ -21,6 +21,9 @@ public class SchoolBehaviorEventRecord {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 事件唯一 ID（Kafka 消息自带，用于消费重放时幂等去重） */
+    private String eventId;
+
     /** 触发行为的用户 ID */
     private Integer userId;
 

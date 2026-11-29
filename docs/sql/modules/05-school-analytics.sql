@@ -18,6 +18,7 @@ SET NAMES utf8mb4;
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `school_behavior_event` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `event_id` varchar(32) DEFAULT NULL COMMENT '事件唯一 ID，Kafka 重放幂等键',
   `user_id` int DEFAULT NULL COMMENT '触发行为的用户 ID',
   `event_type` varchar(32) NOT NULL COMMENT 'VIEW/SEARCH/FAVORITE/UNFAVORITE/COMPARE/POLICY_CLICK/STAY',
   `school_name` varchar(80) DEFAULT NULL COMMENT '院校名称',
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS `school_behavior_event` (
   `event_time` datetime NOT NULL COMMENT '事件发生时间',
   `create_time` datetime NOT NULL COMMENT '入库时间',
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_event_id` (`event_id`),
   KEY `idx_school_time` (`school_name`, `event_time`),
   KEY `idx_user_time` (`user_id`, `event_time`),
   KEY `idx_event_type` (`event_type`)
@@ -144,3 +146,13 @@ VALUES
 -- 校验：四张表与示例数据
 -- SELECT COUNT(*) FROM school_major WHERE id BETWEEN 9001 AND 9025;
 -- SELECT event_type, enabled, sample_rate, log_level FROM event_log_config;
+
+-- ------------------------------------------------------------
+-- 7. 旧库升级：为已存在的 school_behavior_event 补 event_id 幂等键
+--    新库执行上面的 CREATE TABLE 已经包含该列与唯一索引，不需要再执行本节；
+--    旧库只在首次升级时执行一次，重复执行会报 Duplicate column/key。
+-- ------------------------------------------------------------
+-- ALTER TABLE `school_behavior_event`
+--   ADD COLUMN `event_id` varchar(32) DEFAULT NULL COMMENT '事件唯一 ID，Kafka 重放幂等键' AFTER `id`;
+-- ALTER TABLE `school_behavior_event`
+--   ADD UNIQUE KEY `uk_event_id` (`event_id`);

@@ -41,7 +41,9 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <p>并发与可靠性约定：消费线程与刷出线程通过 windowLock 原子交换窗口，
  * 不会出现「窗口已被摘走、旧对象还在被 add」的丢计数；MySQL 写入放在事务里，
- * 失败时把整批窗口放回内存并在下一个 5 秒重试，Kafka 位点只在事务提交后 ack。</p>
+ * 失败时把整批窗口放回内存并在下一个 5 秒重试，Kafka 位点只在事务提交后 ack。
+ * 事件表以 event_id 唯一索引做幂等：Kafka 位点提交失败导致重放时，重复事件只跳过
+ * 统计、不重复累加；Redis 与用户画像属于可重建缓存，崩溃可能丢失尚未刷出的增量。</p>
  */
 @Service
 public class HeatAggregatorService {
@@ -163,11 +165,13 @@ public class HeatAggregatorService {
             return;
         }
 
-        // 1) MySQL 事务：小时统计 + 事件明细，要么全成功，要么全回滚
+        // 1) MySQL 事务：事件明细 + 小时统计，要么全成功，要么全回滚
         try {
             transactionTemplate.executeWithoutResult(status -> {
+                List<PendingEvent> duplicates = persistEvents(batch.events);
+                // Kafka 重放时，event_id 已存在：把重复事件从聚合窗口扣掉，避免热度翻倍
+                subtractDuplicates(batch.schools, batch.users, duplicates);
                 writeDatabase(batch.schools);
-                persistEvents(batch.events);
             });
         } catch (Exception e) {
             // 失败：把整批窗口放回内存，下一个 5 秒重试；Kafka 位点未提交，进程崩溃也能重放
@@ -187,12 +191,14 @@ public class HeatAggregatorService {
             log.error("Redis 热度写入失败（MySQL 已落库，不回滚）：{}", e.getMessage(), e);
         }
 
-        // 4) 用户画像只存在 Redis，失败单独放回，避免画像增量丢失
+        // 4) 用户画像只存在 Redis。位点此时已提交；进程崩溃会丢失尚未刷出的画像增量，
+        //    但原始事件已落 MySQL，可按 school_behavior_event 重算，属于可接受缓存语义。
         try {
             writeUserProfile(batch.users);
         } catch (Exception e) {
             requeueUsers(batch.users);
-            log.error("用户画像刷出失败，已放回内存等待重试：{}", e.getMessage(), e);
+            log.error("用户画像刷出失败，已放回内存等待重试（位点已提交，崩溃后需由事件表重算）：{}",
+                    e.getMessage(), e);
         }
 
         log.info("热度窗口已刷出：院校 {} 个窗口，事件 {} 条，累计消费 {} 条",
@@ -254,6 +260,10 @@ public class HeatAggregatorService {
     private void writeRedis(Map<String, Counters> snapshot) {
         for (Map.Entry<String, Counters> entry : snapshot.entrySet()) {
             Counters c = entry.getValue();
+            // 整窗都是 Kafka 重放的重复事件时，扣减后为 0，不要制造空的趋势桶
+            if (c.score == 0 && c.total() == 0) {
+                continue;
+            }
             String school = c.school == null ? entry.getKey() : c.school;
             LocalDateTime eventTime = c.eventTime == null ? LocalDateTime.now(ZONE) : c.eventTime;
             String date = eventTime.toLocalDate().format(DATE);
@@ -378,10 +388,17 @@ public class HeatAggregatorService {
         }
     }
 
-    private void persistEvents(List<PendingEvent> events) {
+    /**
+     * 逐条幂等写入事件明细。
+     *
+     * <p>event_id 唯一索引 + INSERT IGNORE：重复消息插入 0 行，返回给调用方从统计中扣除。</p>
+     */
+    private List<PendingEvent> persistEvents(List<PendingEvent> events) {
+        List<PendingEvent> duplicates = new ArrayList<>();
         for (PendingEvent pending : events) {
             SchoolBehaviorEvent event = pending.event;
             SchoolBehaviorEventRecord record = new SchoolBehaviorEventRecord();
+            record.setEventId(event.getEventId());
             record.setUserId(event.getUserId());
             record.setEventType(event.getEventType());
             record.setSchoolName(event.getSchoolName());
@@ -392,7 +409,35 @@ public class HeatAggregatorService {
             record.setDurationMs(event.getDurationMs());
             record.setEventTime(toLocalDateTime(event.getEventTime()));
             record.setCreateTime(LocalDateTime.now(ZONE));
-            behaviorMapper.insert(record);
+            if (behaviorMapper.insertIgnore(record) == 0) {
+                duplicates.add(pending);
+            }
+        }
+        return duplicates;
+    }
+
+    /** 把已处理过的重复事件从内存聚合中扣除，保证统计只累加新事件 */
+    private void subtractDuplicates(Map<String, Counters> schools,
+                                    Map<Integer, UserWindow> users,
+                                    List<PendingEvent> duplicates) {
+        for (PendingEvent pending : duplicates) {
+            SchoolBehaviorEvent event = pending.event;
+            int weight = event.getWeight() == null ? 1 : event.getWeight();
+            String school = event.getSchoolName();
+            if (school != null && !school.isBlank()) {
+                String bucketKey = school + "|" + toLocalDateTime(event.getEventTime()).format(HOUR);
+                Counters counters = schools.get(bucketKey);
+                if (counters != null) {
+                    counters.subtract(event.getEventType(), weight,
+                            event.getDurationMs() == null ? 0 : event.getDurationMs());
+                }
+            }
+            if (event.getUserId() != null) {
+                UserWindow window = users.get(event.getUserId());
+                if (window != null) {
+                    window.subtract(event, weight);
+                }
+            }
         }
     }
 
@@ -471,6 +516,22 @@ public class HeatAggregatorService {
             score += weight;
         }
 
+        /** 与 add 完全对称，用于扣除 Kafka 重放的重复事件 */
+        public void subtract(String eventType, int weight, int durationMs) {
+            switch (eventType) {
+                case "VIEW" -> view--;
+                case "SEARCH" -> search--;
+                case "FAVORITE" -> favorite--;
+                case "UNFAVORITE" -> cancel--;
+                case "COMPARE" -> compare--;
+                case "POLICY_CLICK" -> policyClick--;
+                case "STAY" -> staySeconds -= Math.max(1, durationMs / 1000);
+                default -> {
+                }
+            }
+            score -= weight;
+        }
+
         public void mergeFrom(Counters other) {
             view += other.view;
             search += other.search;
@@ -520,6 +581,24 @@ public class HeatAggregatorService {
             String school = event.getSchoolName();
             if (school != null && !school.isBlank() && weight != 0) {
                 schoolScores.merge(school, weight, Integer::sum);
+            }
+        }
+
+        /** 扣除重复事件，与 add 对称 */
+        void subtract(SchoolBehaviorEvent event, int weight) {
+            switch (event.getEventType()) {
+                case "VIEW" -> view--;
+                case "SEARCH" -> search--;
+                case "FAVORITE" -> favorite--;
+                case "COMPARE" -> compare--;
+                case "POLICY_CLICK" -> policyClick--;
+                case "STAY" -> staySeconds -= Math.max(1, (event.getDurationMs() == null ? 0 : event.getDurationMs()) / 1000);
+                default -> {
+                }
+            }
+            String school = event.getSchoolName();
+            if (school != null && !school.isBlank() && weight != 0) {
+                schoolScores.merge(school, -weight, Integer::sum);
             }
         }
 

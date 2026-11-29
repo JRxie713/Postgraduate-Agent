@@ -1,6 +1,7 @@
 package com.demo.scaffoldbackend.schoolanalytics.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.demo.scaffoldbackend.common.exception.BusinessException;
 import com.demo.scaffoldbackend.mapper.SchoolHeatStatMapper;
 import com.demo.scaffoldbackend.schoolanalytics.entity.SchoolHeatStat;
 import com.demo.scaffoldbackend.schoolanalytics.service.HeatAggregatorService.Counters;
@@ -15,6 +16,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -50,7 +52,7 @@ public class SchoolHeatQueryService {
 
     /** 今日热度榜：Redis ZSet 优先，Redis 无数据时回落到 MySQL 小时统计求和 */
     public List<HeatRankingVO> ranking(int limit, String date) {
-        String day = date == null || date.isBlank() ? LocalDate.now(ZONE).format(DATE) : date;
+        String day = normalizeDay(date);
         String heatKey = "school:analytics:heat:" + day;
 
         List<HeatRankingVO> list = new ArrayList<>();
@@ -75,7 +77,7 @@ public class SchoolHeatQueryService {
 
     /** 地区热度：用于看板右侧的地区条形图 */
     public List<HeatRankingVO> regionRanking(int limit, String date) {
-        String day = date == null || date.isBlank() ? LocalDate.now(ZONE).format(DATE) : date;
+        String day = normalizeDay(date);
         Set<org.springframework.data.redis.core.ZSetOperations.TypedTuple<String>> tuples =
                 redis.opsForZSet().reverseRangeWithScores("school:analytics:region:" + day, 0, Math.max(0, limit - 1));
         List<HeatRankingVO> list = new ArrayList<>();
@@ -187,6 +189,18 @@ public class SchoolHeatQueryService {
     }
 
     // ================= 内部方法 =================
+
+    /** 日期参数统一校验，非法值返回业务码 400，而不是让 LocalDate.parse 抛 500 */
+    private String normalizeDay(String date) {
+        if (date == null || date.isBlank()) {
+            return LocalDate.now(ZONE).format(DATE);
+        }
+        try {
+            return LocalDate.parse(date, DATE).format(DATE);
+        } catch (DateTimeParseException e) {
+            throw new BusinessException(400, "date 参数格式应为 yyyy-MM-dd");
+        }
+    }
 
     private List<HeatRankingVO> rankingFromDatabase(int limit, String day) {
         LocalDateTime start = LocalDate.parse(day).atStartOfDay();
