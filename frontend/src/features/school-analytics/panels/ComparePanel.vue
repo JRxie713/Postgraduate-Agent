@@ -104,9 +104,9 @@ const majorOptions = computed(() => {
 const filteredOptions = computed(() => {
   const list = options.value.filter((item) => !compareMajor.value || item.major === compareMajor.value)
   if (!keyword.value) {
-    return list.slice(0, 40)
+    return list
   }
-  return list.filter((item) => item.school.includes(keyword.value)).slice(0, 40)
+  return list.filter((item) => item.school.includes(keyword.value))
 })
 
 onMounted(async () => {

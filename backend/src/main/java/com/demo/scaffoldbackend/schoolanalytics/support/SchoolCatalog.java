@@ -28,6 +28,11 @@ public final class SchoolCatalog {
         level("浙江大学", "985");
         level("南京大学", "985");
         level("北京航空航天大学", "985");
+        level("中国科学技术大学", "985");
+        level("武汉大学", "985");
+        level("中山大学", "985");
+        level("同济大学", "985");
+        level("哈尔滨工业大学", "985");
 
         level("西南交通大学", "211");
         level("西南财经大学", "211");
@@ -42,6 +47,7 @@ public final class SchoolCatalog {
         level("重庆邮电大学", "普通");
         level("西华大学", "普通");
         level("成都信息工程大学", "普通");
+        level("深圳大学", "普通");
 
         region("四川大学", "四川");
         region("电子科技大学", "四川");
@@ -59,11 +65,17 @@ public final class SchoolCatalog {
         region("西安电子科技大学", "陕西");
         region("华中科技大学", "湖北");
         region("华中师范大学", "湖北");
+        region("武汉大学", "湖北");
         region("上海交通大学", "上海");
+        region("同济大学", "上海");
         region("浙江大学", "浙江");
         region("南京大学", "江苏");
         region("北京航空航天大学", "北京");
         region("北京邮电大学", "北京");
+        region("中国科学技术大学", "安徽");
+        region("中山大学", "广东");
+        region("深圳大学", "广东");
+        region("哈尔滨工业大学", "黑龙江");
     }
 
     private SchoolCatalog() {
