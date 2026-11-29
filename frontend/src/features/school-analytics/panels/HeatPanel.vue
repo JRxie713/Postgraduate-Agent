@@ -4,12 +4,16 @@
       <div class="sa-card-head">
         <div>
           <h3>实时热度看板</h3>
-          <p class="sa-hint">数据链路：前端埋点 → 结构化日志 → Kafka(school-behavior-events) → 5 秒窗口流式计算 → Redis / MySQL。</p>
+          <p class="sa-hint">
+            {{ adminMode
+              ? '数据链路：前端埋点 → 结构化日志 → Kafka(school-behavior-events) → 5 秒窗口流式计算 → Redis / MySQL。'
+              : '按浏览、收藏、对比、停留等行为实时聚合，每 5 秒刷新一批；下拉可选择院校查看分钟趋势。' }}
+          </p>
         </div>
         <button class="sa-btn" @click="refresh">刷新</button>
       </div>
 
-      <div class="sa-runtime">
+      <div v-if="adminMode" class="sa-runtime">
         <span>Topic：<b>{{ runtime.topic || 'school-behavior-events' }}</b></span>
         <span>消费组：<b>{{ runtime.consumerGroup || 'school-analytics-stream' }}</b></span>
         <span>已消费事件：<b>{{ runtime.consumedTotal ?? 0 }}</b></span>
@@ -74,10 +78,10 @@
       </div>
     </div>
 
-    <div class="sa-card">
+    <div v-if="adminMode" class="sa-card">
       <div class="sa-card-head">
         <div>
-          <h3>埋点日志配置</h3>
+          <h3>埋点日志配置（管理员）</h3>
           <p class="sa-hint">关闭某类埋点后，事件不写日志、不进 Kafka、不参与统计；日志级别通过 log4j2 运行时热更新，无需重启。</p>
         </div>
         <span class="sa-stamp">{{ configMessage }}</span>
@@ -129,6 +133,11 @@ import {
   updateEventLogConfig
 } from '../api'
 
+const props = defineProps({
+  // 埋点开关、Kafka 链路状态属于运维配置，只给管理员看；普通学生页面不展示
+  adminMode: { type: Boolean, default: false }
+})
+
 const ranking = ref([])
 const regions = ref([])
 const runtime = ref({})
@@ -141,7 +150,9 @@ const levels = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF']
 
 onMounted(async () => {
   await refresh()
-  await loadConfigs()
+  if (props.adminMode) {
+    await loadConfigs()
+  }
 })
 
 async function refresh() {

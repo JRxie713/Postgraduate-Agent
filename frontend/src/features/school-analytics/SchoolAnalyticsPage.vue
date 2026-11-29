@@ -3,11 +3,11 @@
     <header class="sa-page-head">
       <div>
         <h2>择校 · 政策 · 实时热度</h2>
-        <p>第 5 组独立模块：规则化冲稳保推荐、院校对比、政策订阅，以及「埋点 → 日志 → Kafka → 流式计算」热度看板。</p>
+        <p>按预估分与偏好生成冲稳保方案，支持院校对比、政策订阅与实时热度查看。</p>
       </div>
       <div class="sa-user">
-        <span v-if="userId">当前用户 ID：{{ userId }}</span>
-        <span v-else class="sa-warn">未获取到登录用户，埋点不会上报</span>
+        <span v-if="!userId" class="sa-warn">未获取到登录用户，埋点不会上报</span>
+        <span v-else-if="adminMode">当前用户 ID：{{ userId }}</span>
       </div>
     </header>
 
@@ -23,7 +23,7 @@
       <RecommendPanel v-show="active === 'recommend'" :user-id="userId" @compare="onCompare" />
       <ComparePanel v-show="active === 'compare'" :user-id="userId" :preselect="compareTarget" />
       <PolicyPanel v-show="active === 'policy'" :user-id="userId" />
-      <HeatPanel v-show="active === 'heat'" />
+      <HeatPanel v-show="active === 'heat'" :admin-mode="adminMode" />
     </main>
   </div>
 </template>
@@ -38,7 +38,9 @@ import { trackStayOnLeave } from './track'
 
 const props = defineProps({
   userId: { type: [Number, String], default: null },
-  initialTab: { type: String, default: 'recommend' }
+  initialTab: { type: String, default: 'recommend' },
+  // 管理员可见埋点开关与 Kafka 链路状态；学生端只展示热度数据
+  adminMode: { type: Boolean, default: false }
 })
 
 const tabs = [
