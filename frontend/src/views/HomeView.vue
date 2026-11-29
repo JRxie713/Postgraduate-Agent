@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { createUser, currentUser, deleteUser, logout, updateUser, userList } from '../api/auth'
 import ChatPanel from '../components/chat/ChatPanel.vue'
+import AssistantPage from '../features/assistant/AssistantPage.vue'
 import { chat, connect as connectChat, disconnect as disconnectChat } from '../chat/store'
 import {
   checkin,
@@ -581,6 +582,10 @@ onUnmounted(() => {
             <span class="nav-title">学习计划</span>
             <span class="nav-desc">拆任务、看进度</span>
           </button>
+          <button v-if="isStudent" :class="['nav-item', { active: tab === 'assistant' }]" type="button" @click="tab = 'assistant'">
+            <span class="nav-title">AI 导学助手</span>
+            <span class="nav-desc">引导答疑 / 陪伴学习</span>
+          </button>
           <button :class="['nav-item', { active: tab === 'chat' }]" type="button" @click="tab = 'chat'">
             <span class="nav-title">
               实时消息
@@ -638,8 +643,11 @@ onUnmounted(() => {
       <main class="panel">
         <p v-if="message" class="message">{{ message }}</p>
 
+        <!-- AI 导学助手（独立于实时聊天） -->
+        <AssistantPage v-if="tab === 'assistant' && isStudent" />
+
         <!-- 实时消息 -->
-        <section v-if="tab === 'chat'">
+        <section v-else-if="tab === 'chat'">
           <ChatPanel :user="user" />
         </section>
 
