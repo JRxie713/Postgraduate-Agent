@@ -70,8 +70,8 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { mySubscriptions, policyList, subscribe, unsubscribe } from './api'
-import { track } from './track'
+import { mySubscriptions, policyList, subscribe, unsubscribe } from '../api'
+import { track } from '../track'
 
 const props = defineProps({
   userId: { type: [Number, String], default: null }

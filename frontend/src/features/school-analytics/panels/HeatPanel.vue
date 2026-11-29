@@ -127,7 +127,7 @@ import {
   heatRuntime,
   heatTrend,
   updateEventLogConfig
-} from './api'
+} from '../api'
 
 const ranking = ref([])
 const regions = ref([])

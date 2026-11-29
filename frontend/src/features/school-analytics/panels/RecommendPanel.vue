@@ -165,8 +165,8 @@
 
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
-import { behaviorProfile, recommendSchools } from './api'
-import { track, trackStayOnLeave } from './track'
+import { behaviorProfile, recommendSchools } from '../api'
+import { track, trackStayOnLeave } from '../track'
 
 const props = defineProps({
   userId: { type: [Number, String], default: null }

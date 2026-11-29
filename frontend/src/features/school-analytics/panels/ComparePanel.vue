@@ -69,8 +69,8 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { compareSchools, schoolOptions } from './api'
-import { track } from './track'
+import { compareSchools, schoolOptions } from '../api'
+import { track } from '../track'
 
 const props = defineProps({
   userId: { type: [Number, String], default: null },
