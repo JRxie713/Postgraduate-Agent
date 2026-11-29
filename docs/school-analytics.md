@@ -53,7 +53,7 @@ frontend/src/features/school-analytics/
 
 ### SQL 与文档
 
-- `docs/sql/modules/05-school-analytics.sql`：4 张新表 + 15 条示例院校 + 7 条默认埋点配置；
+- `docs/sql/modules/05-school-analytics.sql`：4 张新表 + 25 条示例院校 + 7 条默认埋点配置；
 - 本文档：`docs/school-analytics.md`。
 
 ## 3. 数据流
@@ -84,7 +84,7 @@ frontend/src/features/school-analytics/
 | `school_subscription` | 院校/地区/政策类型订阅 | 唯一键 `(user_id, subscribe_type, target_key, notice_type)` |
 | `event_log_config` | 埋点开关、采样率、日志级别 | 唯一键 `event_type` |
 
-示例院校走 `INSERT IGNORE` + 固定 ID（9001~9015），不会和其他组的自增 ID 冲突，也可重复执行。
+示例院校走 `INSERT IGNORE` + 固定 ID（9001~9025），不会和其他组的自增 ID 冲突，也可重复执行。
 
 ## 5. Redis Key 设计
 
@@ -171,3 +171,4 @@ frontend/src/features/school-analytics/
 - 未修改公共 `KafkaTopicConfig`（独立 `SchoolAnalyticsKafkaConfig` 注册主题）；
 - 未修改 `SchoolController` / `PolicyController`，新接口走独立控制器与子路径；
 - 提交时按目录精确暂存，不使用 `git add .`。
+
