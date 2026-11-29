@@ -68,18 +68,18 @@ frontend/src/features/school-analytics/
   → SchoolHeatStreamConsumer（消费组 school-analytics-stream）
        └─ 内存窗口累加（按院校、按用户）
   → HeatAggregatorService 每 5 秒刷出
-       ├─ Redis：今日 ZSet 热度榜、小时 Hash 明细、分钟桶趋势、地区 ZSet、用户画像 Hash/ZSet
-       └─ MySQL：school_heat_stat 小时合并、school_behavior_event 明细落库
+       ├─ MySQL：school_behavior_event 按 event_id 幂等落库，school_heat_stat 小时合并
+       └─ Redis：今日 ZSet 热度榜、小时 Hash 明细、分钟桶趋势、地区 ZSet、用户画像 Hash/ZSet
   → 看板接口读取 Redis / DB
 ```
 
-为什么是 5 秒微批：埋点是高频弱一致写入，逐条写 Redis/MySQL 会放大 IO；先内存合并再批量刷出，既降写放大，也让「同校同小时」的统计可以按小时表累加。刷出失败时整批窗口会放回内存，下个 5 秒重试，Kafka 位点只在 MySQL 事务提交后确认。
+为什么是 5 秒微批：埋点是高频弱一致写入，逐条写 Redis/MySQL 会放大 IO；先内存合并再批量刷出，既降写放大，也让「同校同小时」的统计可以按小时表累加。刷出失败时整批窗口会放回内存，下个 5 秒重试，Kafka 位点只在 MySQL 事务提交后确认。事件表用 `event_id` 唯一索引做消费幂等：位点提交失败后 Kafka 重放同一批事件时，重复事件不重复计数。
 
 ## 4. 表设计
 
 | 表 | 作用 | 关键约束 |
 |---|---|---|
-| `school_behavior_event` | 每条埋点明细，消费端异步落库 | `idx_school_time`、`idx_user_time` |
+| `school_behavior_event` | 每条埋点明细，消费端异步落库 | 唯一键 `event_id`、`idx_school_time`、`idx_user_time` |
 | `school_heat_stat` | 院校 + 小时聚合 | 唯一键 `(school_name, stat_hour)` |
 | `school_subscription` | 院校/地区/政策类型订阅 | 唯一键 `(user_id, subscribe_type, target_key, notice_type)` |
 | `event_log_config` | 埋点开关、采样率、日志级别 | 唯一键 `event_type` |
@@ -140,7 +140,10 @@ frontend/src/features/school-analytics/
 - 埋点、推荐、对比、订阅接口里的 `userId` 一律由后端从 JWT 登录态解析，普通用户传别人的 ID 会被覆盖；
 - 画像只能查本人，订阅只能查/删本人；`heat/runtime` 与 `event-log-config` 标注 `@PreAuthorize("hasRole('ADMIN')")`；
 - Kafka 消费端关闭 `enable.auto.commit`，使用 `MANUAL_IMMEDIATE`；事件进入 5 秒内存窗口，MySQL 事务提交成功后才 `ack`；
-- 刷出前原子交换窗口，避免消费线程与刷出线程互相覆盖；MySQL 失败整批回放重试，Redis 失败只告警（MySQL 已持久化）。
+- 刷出前原子交换窗口，避免消费线程与刷出线程互相覆盖；MySQL 失败整批回放重试，Redis 失败只告警（MySQL 已持久化）；
+- 消费幂等：`school_behavior_event.event_id` 唯一索引 + `INSERT IGNORE`，重放事件被识别后从内存聚合中扣除，`school_heat_stat` 与 Redis 热度不会翻倍；
+- 用户画像只存在 Redis，MySQL 事务提交后即 ack，进程崩溃可能丢失最后 5 秒尚未刷出的画像增量；画像属于可重建缓存，原始事件已在 `school_behavior_event`，可按事件表重算，不影响 MySQL 热度统计。
+- Kafka 配置隔离：本组只暴露自己的 `schoolAnalyticsKafkaListenerContainerFactory`，不声明全局 `ConsumerFactory` Bean，Boot 默认工厂继续留给打卡、旧热度两个 Consumer，避免把 `auto.commit=false` 扩散到其它模块。
 
 ## 9. 运行步骤
 
