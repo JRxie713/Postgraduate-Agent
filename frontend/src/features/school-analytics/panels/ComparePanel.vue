@@ -257,8 +257,9 @@ function barWidth(scoreLine) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 6px 12px;
-  max-height: 220px;
+  max-height: clamp(280px, 33vh, 520px);
   overflow: auto;
+  overscroll-behavior: contain;
   border-top: 1px dashed #e6e8eb;
   padding-top: 10px;
 }
