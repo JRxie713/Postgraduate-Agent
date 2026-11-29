@@ -11,38 +11,28 @@ frontend/src/features/school-analytics/
     ├── RecommendPanel.vue     # 择校条件 + 冲稳保结果 + 院校详情（停留计时）
     ├── ComparePanel.vue       # 院校横向对比（最多 6 所）
     ├── PolicyPanel.vue        # 政策列表 + 订阅 / 取消订阅
-    └── HeatPanel.vue          # 热度排行、地区热度、分钟趋势、埋点日志配置
+    └── HeatPanel.vue          # 热度排行、地区热度、分钟趋势；管理员额外可见埋点配置
 ```
 
-本模块**不修改** `App.vue`、`HomeView.vue`、`package.json`、`vite.config.js`，
-也不新增第三方依赖（趋势图用内联 SVG，排行条用 CSS 画）。
+本模块自身不新增第三方依赖（趋势图用内联 SVG，排行条用 CSS 画），只复用现有的 `api/http.js`。
+模块已挂到首页左侧菜单「智能择校」，入口在 `HomeView.vue` 中，只增加了一个 import、一个菜单按钮和一个 `<section>`，没有改动 `App.vue`、`package.json`、`vite.config.js`。
 
-## 集成方式（由组长 / 集成人操作）
-
-在 `HomeView.vue` 中加一行 import，并在现有 Tab 列表里加一个入口即可：
-
-```js
-// HomeView.vue <script setup>
-import SchoolAnalyticsPage from '../features/school-analytics/SchoolAnalyticsPage.vue'
-
-const tab = ref('school-analytics') // 或保留原默认，把入口放到菜单里
-```
+## 首页入口
 
 ```vue
-<!-- HomeView.vue 模板中，与其他面板并列 -->
-<SchoolAnalyticsPage v-if="tab === 'school-analytics'" :user-id="user?.id" />
-```
-
-侧边栏 / 顶部菜单增加一项：
-
-```vue
-<button :class="{ active: tab === 'school-analytics' }" @click="tab = 'school-analytics'">
-  择校与热度
+<!-- HomeView.vue：与其他 Tab 并列 -->
+<button :class="{ active: tab === 'schoolAnalytics' }" @click="tab = 'schoolAnalytics'">
+  智能择校
 </button>
+
+<section v-else-if="tab === 'schoolAnalytics'">
+  <SchoolAnalyticsPage :user-id="user ? user.id : null" :admin-mode="isAdmin" />
+</section>
 ```
 
-`user?.id` 是 HomeView 里已登录用户对象，`SchoolAnalyticsPage` 的 `userId` 用于埋点上报与画像查询；
-传空值时页面正常展示，只是不上报埋点。
+- `user?.id` 用于埋点上报与行为画像；
+- `adminMode` 为 true 时，热度看板才展示「埋点日志配置」和 Kafka 链路状态，学生端不显示；
+- 另有一个本地预览页 `frontend/school-analytics-preview.html`，不参与正式菜单，方便单独调试模块。
 
 ## 依赖的后端接口
 

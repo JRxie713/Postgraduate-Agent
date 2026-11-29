@@ -1,7 +1,7 @@
 # 第 5 组模块说明：择校、政策与实时热度分析
 
 > 分支：`codex/school-analytics`
-> 组员 5 独立模块，只新增本模块文件，不修改 `App.vue`、`HomeView.vue`、`package.json`、`application.yml`、`docs/sql/kaoyan.sql`。
+> 组员 5 独立模块；除首页入口外只新增本模块文件，未修改 `App.vue`、`package.json`、`application.yml`、`docs/sql/kaoyan.sql`。首页 `HomeView.vue` 只加了 import、左侧菜单「智能择校」按钮和对应 `<section>`。
 
 ## 1. 模块边界
 
@@ -140,8 +140,8 @@ frontend/src/features/school-analytics/
 1. **建表**：`mysql -u root -p kaoyan < docs/sql/modules/05-school-analytics.sql`；
 2. **中间件**：Redis 6379、Kafka 9092 可用（项目原有 Docker 编排即可）；
 3. **后端**：`cd backend && ./mvnw spring-boot:run`，启动日志里应能看到主题 `school-behavior-events` 注册；
-4. **前端**：`cd frontend && npm install && npm run dev`，按 `frontend/src/features/school-analytics/README.md` 把页面挂到 HomeView（由集成人操作）；
-5. **验证**：登录后进入模块，浏览 / 收藏 / 对比几所院校，等 5~10 秒刷新看板。
+4. **前端**：`cd frontend && npm install && npm run dev`，登录后点左侧菜单「智能择校」即可进入（页面已挂到首页）；
+5. **验证**：进入模块，浏览 / 收藏 / 对比几所院校，等 5~10 秒刷新热度看板；管理员账号可额外看到埋点开关。
 
 ## 10. 验收对照
 
