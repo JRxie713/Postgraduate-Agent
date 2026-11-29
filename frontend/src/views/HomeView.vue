@@ -21,6 +21,7 @@ import {
 } from '../api/study'
 import { REFRESH_KEY, TOKEN_KEY } from '../api/http'
 import DashboardPanel from './DashboardPanel.vue'
+import SchoolAnalyticsPage from '../features/school-analytics/SchoolAnalyticsPage.vue'
 import {
   createGroup,
   deleteGroup,
@@ -606,6 +607,15 @@ onUnmounted(() => {
             <span class="nav-desc">浏览 / 关注 / 我的明细</span>
           </button>
           <button
+            v-if="isAdmin || isStudent"
+            :class="['nav-item', { active: tab === 'schoolAnalytics' }]"
+            type="button"
+            @click="tab = 'schoolAnalytics'"
+          >
+            <span class="nav-title">智能择校</span>
+            <span class="nav-desc">冲稳保 / 对比 / 政策 / 热度</span>
+          </button>
+          <button
             v-if="canViewUsers"
             :class="['nav-item', { active: tab === 'user' }]"
             type="button"
@@ -830,6 +840,11 @@ onUnmounted(() => {
               <li v-if="!followedTracks.length" class="empty-line">今天还没有关注院校</li>
             </ul>
           </div>
+        </section>
+
+        <!-- 智能择校：冲稳保推荐、院校对比、政策订阅与埋点实时热度 -->
+        <section v-else-if="tab === 'schoolAnalytics'" class="school-analytics-section">
+          <SchoolAnalyticsPage :user-id="user ? user.id : null" :admin-mode="isAdmin" />
         </section>
 
         <!-- 政策资讯 -->
