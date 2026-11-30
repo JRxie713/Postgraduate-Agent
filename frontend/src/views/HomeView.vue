@@ -1181,18 +1181,23 @@ onUnmounted(() => {
   color: #2f6fe4;
 }
 .layout {
-  max-width: 1100px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 32px 24px 56px;
+  padding: 28px 24px 56px;
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 248px minmax(0, 1fr);
   gap: 24px;
 }
 .side {
-  padding: 22px;
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 20px;
   background: #ffffff;
   border: 1px solid #e8edf5;
-  border-radius: 14px;
+  border-radius: 16px;
+  box-shadow: 0 10px 28px rgba(28, 63, 122, 0.05);
   height: fit-content;
 }
 .eyebrow {
@@ -1213,17 +1218,23 @@ onUnmounted(() => {
 }
 .nav {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .nav-item {
   display: grid;
   gap: 4px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid #e8edf5;
   border-radius: 10px;
   background: #fbfcfe;
   text-align: left;
   cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+.nav-item:hover {
+  border-color: #c9dcff;
+  background: #f6f9ff;
+  transform: translateX(2px);
 }
 .nav-item.active {
   border-color: #2f6fe4;
@@ -1778,6 +1789,18 @@ onUnmounted(() => {
   gap: 6px;
 }
 @media (max-width: 860px) {
+  .layout {
+    grid-template-columns: 1fr;
+    padding: 18px 16px 40px;
+  }
+  .side {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .nav {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
   .user-row {
     grid-template-columns: 1fr;
     gap: 6px;
