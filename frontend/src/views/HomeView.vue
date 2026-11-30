@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { createUser, currentUser, deleteUser, logout, updateUser, userList } from '../api/auth'
 import ChatPanel from '../components/chat/ChatPanel.vue'
 import AssistantPage from '../features/assistant/AssistantPage.vue'
+import PracticeView from '../features/practice/PracticeView.vue'
 import { chat, connect as connectChat, disconnect as disconnectChat } from '../chat/store'
 import {
   checkin,
@@ -24,6 +25,7 @@ import { REFRESH_KEY, TOKEN_KEY } from '../api/http'
 import DashboardPanel from './DashboardPanel.vue'
 import MockExamHome from '../features/mock-exam/MockExamHome.vue'
 import SchoolAnalyticsPage from '../features/school-analytics/SchoolAnalyticsPage.vue'
+import InterviewPanel from './InterviewPanel.vue'
 import {
   createGroup,
   deleteGroup,
@@ -588,6 +590,14 @@ onUnmounted(() => {
             <span class="nav-title">AI 导学助手</span>
             <span class="nav-desc">引导答疑 / 陪伴学习</span>
           </button>
+          <button v-if="isStudent" :class="['nav-item', { active: tab === 'practice' }]" type="button" @click="tab = 'practice'">
+            <span class="nav-title">日常练习</span>
+            <span class="nav-desc">刷题 / 错题本 / 学习统计</span>
+          </button>
+          <button v-if="isStudent" :class="['nav-item', { active: tab === 'interview' }]" type="button" @click="tab = 'interview'">
+            <span class="nav-title">复试面试</span>
+            <span class="nav-desc">多轮模拟 / AI 点评</span>
+          </button>
           <button :class="['nav-item', { active: tab === 'chat' }]" type="button" @click="tab = 'chat'">
             <span class="nav-title">
               实时消息
@@ -660,6 +670,12 @@ onUnmounted(() => {
 
         <!-- AI 导学助手（独立于实时聊天） -->
         <AssistantPage v-if="tab === 'assistant' && isStudent" />
+
+        <!-- 日常练习与错题本 -->
+        <PracticeView v-else-if="tab === 'practice' && isStudent" />
+
+        <!-- 复试面试训练 -->
+        <InterviewPanel v-else-if="tab === 'interview' && isStudent" :user="user" />
 
         <!-- 实时消息 -->
         <section v-else-if="tab === 'chat'">
