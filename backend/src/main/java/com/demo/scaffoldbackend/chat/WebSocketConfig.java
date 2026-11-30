@@ -49,7 +49,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         // 简单内存 broker：/topic 广播、/queue 点对点（用户队列）
-        registry.enableSimpleBroker("/topic", "/queue");
+        //
+        // 启用 STOMP 心跳：与客户端 stompjs 的 heartbeatIncoming/Outgoing=10000 对应。
+        // 若此处不设置，服务端 CONNECTED 帧会回填 heart-beat:0,0，协商后双方都不发心跳，
+        // 客户端配置形同虚设。设置后双向每 10 秒 PING/PONG，客户端约 20 秒无响应即主动断开重连。
+        registry.enableSimpleBroker("/topic", "/queue")
+                .setHeartbeatValue(new long[]{10000, 10000});
         registry.setApplicationDestinationPrefixes(ChatDestinations.APP_PREFIX);
         registry.setUserDestinationPrefix("/user");
     }
