@@ -55,6 +55,23 @@ const policies = ref([])
 const policyLoading = ref(false)
 const policyType = ref('')
 const policyTypes = ['', '招生', '考试', '政策', '院校']
+const policyPage = ref(1)
+const policyPageSize = ref(4)
+const policyTotal = ref(0)
+const policyTotalPages = computed(() => Math.max(1, Math.ceil(policyTotal.value / policyPageSize.value)))
+const policyPageItems = computed(() => {
+  const total = policyTotalPages.value
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
+
+  const items = [1]
+  const start = Math.max(2, policyPage.value - 1)
+  const end = Math.min(total - 1, policyPage.value + 1)
+  if (start > 2) items.push('start-gap')
+  for (let item = start; item <= end; item += 1) items.push(item)
+  if (end < total - 1) items.push('end-gap')
+  items.push(total)
+  return items
+})
 
 // ===== 学习打卡（Redis + Kafka）=====
 const overview = ref(null)
@@ -225,9 +242,14 @@ async function removePlan(plan) {
 
 async function loadPolicies() {
   policyLoading.value = true
-  const data = await policyList({ page: 1, size: 20, noticeType: policyType.value })
+  const data = await policyList({
+    page: policyPage.value,
+    size: policyPageSize.value,
+    noticeType: policyType.value
+  })
   if (data.code === 200) {
     policies.value = (data.data && data.data.records) || []
+    policyTotal.value = Number(data.data && data.data.total) || 0
   } else {
     message.value = data.message || '加载资讯失败'
   }
@@ -236,7 +258,23 @@ async function loadPolicies() {
 
 function switchPolicyType(type) {
   policyType.value = type
+  policyPage.value = 1
   loadPolicies()
+}
+
+function changePolicyPage(nextPage) {
+  policyPage.value = Math.min(Math.max(nextPage, 1), policyTotalPages.value)
+  loadPolicies()
+}
+
+function syncPolicyPageSize(reload = true) {
+  const availableHeight = window.innerHeight - 310
+  const nextSize = Math.min(6, Math.max(3, Math.floor(availableHeight / 150)))
+  if (nextSize !== policyPageSize.value) {
+    policyPageSize.value = nextSize
+    policyPage.value = 1
+    if (reload) loadPolicies()
+  }
 }
 
 // ===== 学习打卡 =====
@@ -549,6 +587,8 @@ async function submitAssign() {
 }
 
 onMounted(async () => {
+  syncPolicyPageSize(false)
+  window.addEventListener('resize', syncPolicyPageSize)
   await loadUser()
   if (user.value && user.value.id) connectChat(user.value.id)
   await Promise.all(isAdmin.value ? [loadPolicies()] : [loadPlans(), loadPolicies()])
@@ -559,6 +599,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   disconnectChat()
+  window.removeEventListener('resize', syncPolicyPageSize)
 })
 </script>
 
@@ -941,6 +982,23 @@ onUnmounted(() => {
               <span v-for="tag in item.subTags.split('|')" :key="tag"># {{ tag }}</span>
             </p>
           </article>
+
+          <nav v-if="!policyLoading && policyTotalPages > 1" class="policy-pager" aria-label="政策资讯分页">
+            <button class="pager-button" type="button" :disabled="policyPage === 1" @click="changePolicyPage(policyPage - 1)">上一页</button>
+            <div class="pager-numbers">
+              <template v-for="item in policyPageItems" :key="item">
+                <span v-if="typeof item === 'string'" class="pager-gap">···</span>
+                <button
+                  v-else
+                  :class="['pager-number', { active: policyPage === item }]"
+                  type="button"
+                  :aria-current="policyPage === item ? 'page' : undefined"
+                  @click="changePolicyPage(item)"
+                >{{ item }}</button>
+              </template>
+            </div>
+            <button class="pager-button" type="button" :disabled="policyPage === policyTotalPages" @click="changePolicyPage(policyPage + 1)">下一页</button>
+          </nav>
         </section>
 
         <!-- 用户管理（需要 user:view 权限） -->
@@ -1512,6 +1570,50 @@ onUnmounted(() => {
   font-size: 15px;
   color: #16233a;
   line-height: 1.5;
+}
+.policy-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 20px 0 4px;
+}
+.pager-numbers {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pager-button,
+.pager-number {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid #dde4ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #46526b;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pager-button:hover:not(:disabled),
+.pager-number:hover:not(.active) {
+  border-color: #8bb3ff;
+  color: #1c4fb8;
+}
+.pager-number.active {
+  border-color: #2f6fe4;
+  background: #2f6fe4;
+  color: #ffffff;
+  font-weight: 600;
+}
+.pager-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.pager-gap {
+  min-width: 20px;
+  color: #97a1b5;
+  text-align: center;
 }
 .tags {
   margin: 0;
