@@ -22,6 +22,7 @@ import {
 } from '../api/study'
 import { REFRESH_KEY, TOKEN_KEY } from '../api/http'
 import DashboardPanel from './DashboardPanel.vue'
+import MockExamHome from '../features/mock-exam/MockExamHome.vue'
 import {
   createGroup,
   deleteGroup,
@@ -601,6 +602,10 @@ onUnmounted(() => {
             <span class="nav-title">政策资讯</span>
             <span class="nav-desc">招生 / 考试 / 院校</span>
           </button>
+          <button :class="['nav-item', { active: tab === 'mock' }]" type="button" @click="tab = 'mock'">
+            <span class="nav-title">独立模考</span>
+            <span class="nav-desc">限时模考 / AI 批改</span>
+          </button>
           <button
             v-if="isAdmin || isStudent"
             :class="['nav-item', { active: tab === 'school' }]"
@@ -1084,6 +1089,11 @@ onUnmounted(() => {
               {{ assigning ? '保存中…' : '保存分组' }}
             </button>
           </div>
+        </section>
+
+        <!-- 独立模考 -->
+        <section v-else-if="tab === 'mock'">
+          <MockExamHome />
         </section>
 
         <!-- 数据大屏：管理员查看平台指标，学生仅查看本人学习数据 -->
