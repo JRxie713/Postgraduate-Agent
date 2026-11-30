@@ -189,14 +189,14 @@ onMounted(loadPapers)
 }
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
 }
 .paper-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 20px;
+  gap: 8px;
+  padding: 16px;
   background: #ffffff;
   border: 1px solid #e8edf5;
   border-radius: 14px;
@@ -214,43 +214,43 @@ onMounted(loadPapers)
   justify-content: space-between;
 }
 .subject {
-  padding: 2px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #e8f0ff;
   color: #1c4fb8;
-  font-size: 12px;
+  font-size: 11px;
 }
 .total {
-  font-size: 13px;
+  font-size: 12px;
   color: #2f6fe4;
   font-weight: 600;
 }
 h2 {
   margin: 0;
-  font-size: 17px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 1.45;
 }
 .desc {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: 12px;
+  line-height: 1.55;
   color: #7a869a;
-  min-height: 44px;
+  min-height: 38px;
 }
 .meta {
   display: flex;
   gap: 14px;
-  font-size: 12px;
+  font-size: 11px;
   color: #46526b;
 }
 .start {
-  margin-top: 6px;
-  padding: 10px 16px;
+  margin-top: 4px;
+  padding: 9px 12px;
   border: none;
   border-radius: 9px;
   background: #2f6fe4;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
 }
 .start:disabled {
@@ -301,8 +301,16 @@ h2 {
   color: #97a1b5;
   text-align: center;
 }
+@media (max-width: 900px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 560px) {
   .toolbar {
+    grid-template-columns: 1fr;
+  }
+  .cards {
     grid-template-columns: 1fr;
   }
   .pagination {
