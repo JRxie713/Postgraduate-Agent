@@ -16,9 +16,6 @@ import {
   deletePlanTask,
   myPlans,
   policyList,
-  schoolHeatCards,
-  schoolHeatMine,
-  trackSchoolHeat,
   updateTaskStatus
 } from '../api/study'
 import { REFRESH_KEY, TOKEN_KEY } from '../api/http'
@@ -79,13 +76,6 @@ const streakRank = ref([])
 const todayRank = ref([])
 const checkinForm = ref({ minutes: 30, subject: '' })
 const checkinLoading = ref(false)
-
-// ===== 院校热度（Redis + Kafka）=====
-const heatCards = ref([])
-const myTracks = ref([])
-const viewedTracks = computed(() => myTracks.value.filter((t) => t.action !== 'FOLLOW'))
-const followedTracks = computed(() => myTracks.value.filter((t) => t.action === 'FOLLOW'))
-const heatLoading = ref(false)
 
 // ===== 用户管理（管理员） =====
 const users = ref([])
@@ -314,40 +304,6 @@ async function submitCheckin() {
     }
   } finally {
     checkinLoading.value = false
-  }
-}
-
-// ===== 院校热度 =====
-async function loadSchoolHeat() {
-  heatLoading.value = true
-  try {
-    const userId = user.value && user.value.id != null ? user.value.id : null
-    const cards = await schoolHeatCards(userId)
-    if (cards.code === 200) heatCards.value = cards.data || []
-    if (userId != null) {
-      const mine = await schoolHeatMine(userId)
-      if (mine.code === 200) myTracks.value = mine.data || []
-    }
-  } finally {
-    heatLoading.value = false
-  }
-}
-
-async function trackSchool(card, action) {
-  if (!user.value || user.value.id == null) {
-    message.value = '登录状态已失效，请重新登录后再操作'
-    return
-  }
-  const data = await trackSchoolHeat({
-    userId: user.value.id,
-    schoolId: card.schoolId,
-    schoolName: card.schoolName,
-    action
-  })
-  if (data.code === 200) {
-    await loadSchoolHeat()
-  } else {
-    message.value = data.message || '操作失败'
   }
 }
 
@@ -594,7 +550,7 @@ onMounted(async () => {
   await Promise.all(isAdmin.value ? [loadPolicies()] : [loadPlans(), loadPolicies()])
   if (canViewUsers.value) await loadUsers()
   if (canManageRbac.value) await loadRbac()
-  await Promise.all([loadCheckinOverview(), loadCheckinRanks(), loadSchoolHeat()])
+  await Promise.all([loadCheckinOverview(), loadCheckinRanks()])
 })
 
 onUnmounted(() => {
@@ -657,15 +613,6 @@ onUnmounted(() => {
           <button :class="['nav-item', { active: tab === 'mock' }]" type="button" @click="tab = 'mock'">
             <span class="nav-title">独立模考</span>
             <span class="nav-desc">限时模考 / AI 批改</span>
-          </button>
-          <button
-            v-if="isAdmin || isStudent"
-            :class="['nav-item', { active: tab === 'school' }]"
-            type="button"
-            @click="tab = 'school'"
-          >
-            <span class="nav-title">院校热度</span>
-            <span class="nav-desc">浏览 / 关注 / 我的明细</span>
           </button>
           <button
             v-if="isAdmin || isStudent"
@@ -867,52 +814,7 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <!-- 院校热度（Redis + Kafka） -->
-        <section v-else-if="tab === 'school'">
-          <div class="panel-head">
-            <h2>院校热度</h2>
-            <span class="hint">Redis 实时去重计数 · Kafka 异步聚合；热门排行见数据大屏</span>
-          </div>
-
-          <div class="heat-options">
-            <article v-for="card in heatCards" :key="card.schoolId" class="heat-option">
-              <div class="heat-option-name">{{ card.schoolName }}</div>
-              <div class="heat-option-meta">关注 {{ card.follows }} 人</div>
-              <div class="heat-option-actions">
-                <button type="button" @click="trackSchool(card, 'VIEW')">浏览</button>
-                <button
-                  type="button"
-                  :class="card.followed ? 'unfollow' : 'follow'"
-                  @click="trackSchool(card, card.followed ? 'UNFOLLOW' : 'FOLLOW')"
-                >{{ card.followed ? '取关' : '关注' }}</button>
-              </div>
-            </article>
-          </div>
-
-          <div class="rank-card heat-mine">
-            <h3>今天浏览的院校</h3>
-            <ul>
-              <li v-for="item in viewedTracks" :key="item.schoolName + item.action">
-                <span>{{ item.schoolName }}</span>
-                <span class="rank-meta">浏览</span>
-              </li>
-              <li v-if="!viewedTracks.length" class="empty-line">今天还没有浏览院校</li>
-            </ul>
-          </div>
-
-          <div class="rank-card heat-mine">
-            <h3>今天关注的院校</h3>
-            <ul>
-              <li v-for="item in followedTracks" :key="item.schoolName + item.action">
-                <span>{{ item.schoolName }}</span>
-                <span class="rank-meta">关注</span>
-              </li>
-              <li v-if="!followedTracks.length" class="empty-line">今天还没有关注院校</li>
-            </ul>
-          </div>
-        </section>
-
-        <!-- 智能择校：冲稳保推荐、院校对比、政策订阅与埋点实时热度 -->
+        <!-- 智能择校：冲稳保推荐、院校对比、政策订阅、院校关注与埋点实时热度 -->
         <section v-else-if="tab === 'schoolAnalytics'" class="school-analytics-section">
           <SchoolAnalyticsPage :user-id="user ? user.id : null" :admin-mode="isAdmin" />
         </section>
@@ -1703,60 +1605,6 @@ onUnmounted(() => {
 .empty-line {
   color: #97a1b5;
   font-size: 13px;
-}
-.heat-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.heat-option {
-  padding: 14px 16px;
-  background: #ffffff;
-  border: 1px solid #e8edf5;
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.heat-option-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: #16233a;
-}
-.heat-option-meta {
-  font-size: 12px;
-  color: #7a869a;
-}
-.heat-option-actions {
-  display: flex;
-  gap: 8px;
-}
-.heat-option-actions button {
-  padding: 6px 12px;
-  border: 1px solid #dde4ee;
-  border-radius: 8px;
-  background: #fbfcfe;
-  color: #1c4fb8;
-  font-size: 12px;
-  cursor: pointer;
-}
-.heat-option-actions button.follow {
-  background: #2f6fe4;
-  border-color: #2f6fe4;
-  color: #ffffff;
-}
-.heat-option-actions button.unfollow {
-  background: #ffffff;
-  border-color: #c9d3e2;
-  color: #5a6b85;
-}
-.rank-meta {
-  font-size: 12px;
-  color: #7a869a;
-}
-.heat-mine {
-  margin-top: 16px;
 }
 .user-form {
   margin-bottom: 6px;

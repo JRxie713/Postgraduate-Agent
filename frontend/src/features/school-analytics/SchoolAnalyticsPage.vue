@@ -3,7 +3,7 @@
     <header class="sa-page-head">
       <div>
         <h2>择校 · 政策 · 实时热度</h2>
-        <p>按预估分与偏好生成冲稳保方案，支持院校对比、政策订阅与实时热度查看。</p>
+        <p>按预估分与偏好生成冲稳保方案，支持院校对比、政策订阅、院校关注与实时热度查看。</p>
       </div>
       <div class="sa-user">
         <span v-if="!userId" class="sa-warn">未获取到登录用户，埋点不会上报</span>
@@ -23,6 +23,7 @@
       <RecommendPanel v-show="active === 'recommend'" :user-id="userId" @compare="onCompare" />
       <ComparePanel v-show="active === 'compare'" :user-id="userId" :preselect="compareTarget" />
       <PolicyPanel v-show="active === 'policy'" :user-id="userId" />
+      <FocusPanel v-show="active === 'focus'" :user-id="userId" />
       <HeatPanel v-show="active === 'heat'" :admin-mode="adminMode" />
     </main>
   </div>
@@ -33,6 +34,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import RecommendPanel from './panels/RecommendPanel.vue'
 import ComparePanel from './panels/ComparePanel.vue'
 import PolicyPanel from './panels/PolicyPanel.vue'
+import FocusPanel from './panels/FocusPanel.vue'
 import HeatPanel from './panels/HeatPanel.vue'
 import { trackStayOnLeave } from './track'
 
@@ -47,6 +49,7 @@ const tabs = [
   { key: 'recommend', label: '择校推荐' },
   { key: 'compare', label: '院校对比' },
   { key: 'policy', label: '政策订阅' },
+  { key: 'focus', label: '院校关注' },
   { key: 'heat', label: '热度看板' }
 ]
 
