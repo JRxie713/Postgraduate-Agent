@@ -12,7 +12,7 @@
       <p v-if="!userId" class="sa-empty">未获取到登录用户，暂时无法记录浏览和关注。</p>
       <p v-else-if="error" class="sa-error">{{ error }}</p>
 
-      <div v-if="userId && !loading" class="focus-grid">
+      <div v-if="userId" class="focus-grid">
         <article v-for="card in cards" :key="card.schoolId" class="focus-card">
           <button type="button" class="focus-name" @click="openSchool(card)">
             {{ card.schoolName }}
@@ -24,15 +24,15 @@
           <div class="focus-actions">
             <button
               type="button"
-              :class="card.followed ? 'unfollow' : 'follow'"
+              :class="[card.followed ? 'unfollow' : 'follow', { pending: pendingId === card.schoolId }]"
+              :disabled="pendingId === card.schoolId"
               @click="toggleFollow(card)"
-            >{{ card.followed ? '取关' : '关注' }}</button>
+            >{{ pendingId === card.schoolId ? '处理中…' : (card.followed ? '取关' : '关注') }}</button>
           </div>
         </article>
-        <p v-if="!cards.length" class="sa-empty">暂无可选院校</p>
+        <p v-if="!cards.length && loading" class="sa-empty">加载中…</p>
+        <p v-else-if="!cards.length" class="sa-empty">暂无可选院校</p>
       </div>
-
-      <p v-if="userId && loading" class="sa-empty">加载中…</p>
     </div>
 
     <div class="focus-tracks">
@@ -190,6 +190,7 @@ const cards = ref([])
 const tracks = ref([])
 const loading = ref(false)
 const error = ref('')
+const pendingId = ref(null)
 
 const detail = ref(null)
 const detailRows = ref([])
@@ -222,13 +223,15 @@ const detailSummary = computed(() => {
 
 watch(() => props.userId, () => load(), { immediate: true })
 
-async function load() {
+async function load(silent = false) {
   if (!props.userId) {
     cards.value = []
     tracks.value = []
     return
   }
-  loading.value = true
+  if (!silent) {
+    loading.value = true
+  }
   error.value = ''
   try {
     const [cardsRes, mineRes] = await Promise.all([
@@ -266,7 +269,7 @@ function openSchool(card) {
       action: 'VIEW'
     }).then(async (res) => {
       if (res.code === 200) {
-        await load()
+        await load(true)
         const updated = cards.value.find((item) => item.schoolId === card.schoolId)
         if (detail.value && updated && detail.value.schoolId === card.schoolId) {
           detail.value.views = updated.views
@@ -346,25 +349,32 @@ function formatNum(value) {
 }
 
 async function toggleFollow(card) {
-  if (!props.userId) {
+  if (!props.userId || pendingId.value) {
     return
   }
+  pendingId.value = card.schoolId
   error.value = ''
-  const res = await trackSchoolHeat({
-    userId: props.userId,
-    schoolId: card.schoolId,
-    schoolName: card.schoolName,
-    action: card.followed ? 'UNFOLLOW' : 'FOLLOW'
-  })
-  if (res.code === 200) {
-    await load()
-    const updated = cards.value.find((item) => item.schoolId === card.schoolId)
-    if (detail.value && updated && detail.value.schoolId === card.schoolId) {
-      detail.value.follows = updated.follows
-      detail.value.followed = updated.followed
+  try {
+    const res = await trackSchoolHeat({
+      userId: props.userId,
+      schoolId: card.schoolId,
+      schoolName: card.schoolName,
+      action: card.followed ? 'UNFOLLOW' : 'FOLLOW'
+    })
+    if (res.code === 200) {
+      await load(true)
+      const updated = cards.value.find((item) => item.schoolId === card.schoolId)
+      if (detail.value && updated && detail.value.schoolId === card.schoolId) {
+        detail.value.follows = updated.follows
+        detail.value.followed = updated.followed
+      }
+    } else {
+      error.value = res.message || '操作失败'
     }
-  } else {
-    error.value = res.message || '操作失败'
+  } catch {
+    error.value = '操作失败，请稍后重试'
+  } finally {
+    pendingId.value = null
   }
 }
 
@@ -466,6 +476,7 @@ function closeDetail() {
   gap: 8px;
 }
 .focus-actions button {
+  min-width: 64px;
   padding: 6px 12px;
   border: 1px solid #dde4ee;
   border-radius: 8px;
@@ -473,6 +484,10 @@ function closeDetail() {
   color: #1c4fb8;
   font-size: 12px;
   cursor: pointer;
+}
+.focus-actions button:disabled {
+  cursor: default;
+  opacity: 0.65;
 }
 .focus-actions button.follow {
   background: #2f6fe4;
