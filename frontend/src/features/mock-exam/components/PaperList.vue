@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { listMockPapers, startMockExam } from '../api'
 
 const emit = defineEmits(['start'])
@@ -10,6 +10,8 @@ const starting = ref(false)
 const message = ref('')
 const keyword = ref('')
 const subject = ref('')
+const page = ref(1)
+const pageSize = 6
 
 const subjects = computed(() => [...new Set(papers.value.map(paper => paper.examSubject).filter(Boolean))])
 const filteredPapers = computed(() => {
@@ -20,6 +22,33 @@ const filteredPapers = computed(() => {
     return matchesSubject && matchesKeyword
   })
 })
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredPapers.value.length / pageSize)))
+const pagedPapers = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return filteredPapers.value.slice(start, start + pageSize)
+})
+const pageItems = computed(() => {
+  const total = totalPages.value
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
+
+  const items = [1]
+  const start = Math.max(2, page.value - 1)
+  const end = Math.min(total - 1, page.value + 1)
+  if (start > 2) items.push('start-gap')
+  for (let item = start; item <= end; item += 1) items.push(item)
+  if (end < total - 1) items.push('end-gap')
+  items.push(total)
+  return items
+})
+
+watch([keyword, subject], () => {
+  page.value = 1
+})
+
+function changePage(nextPage) {
+  page.value = Math.min(Math.max(nextPage, 1), totalPages.value)
+}
 
 async function loadPapers() {
   loading.value = true
@@ -66,11 +95,13 @@ onMounted(loadPapers)
           <option v-for="item in subjects" :key="item" :value="item">{{ item }}</option>
         </select>
       </div>
-      <p class="result-count">共 {{ papers.length }} 套，当前显示 {{ filteredPapers.length }} 套</p>
+      <p class="result-count">
+        共 {{ filteredPapers.length }} 套试卷 · 每页 {{ pageSize }} 套 · 第 {{ page }} / {{ totalPages }} 页
+      </p>
       <p v-if="filteredPapers.length === 0" class="empty">没有符合条件的试卷，请更换关键词或科目。</p>
 
       <div v-else class="cards">
-        <article v-for="paper in filteredPapers" :key="paper.id" class="paper-card">
+        <article v-for="paper in pagedPapers" :key="paper.id" class="paper-card">
         <div class="card-top">
           <span class="subject">{{ paper.examSubject || '综合' }}</span>
           <span class="total">{{ paper.totalScore }} 分</span>
@@ -86,6 +117,23 @@ onMounted(loadPapers)
         </button>
         </article>
       </div>
+
+      <nav v-if="filteredPapers.length > pageSize" class="pagination" aria-label="试卷分页">
+        <button type="button" class="page-control" :disabled="page === 1" @click="changePage(page - 1)">上一页</button>
+        <div class="page-numbers">
+          <template v-for="item in pageItems" :key="item">
+            <span v-if="typeof item === 'string'" class="page-gap">···</span>
+            <button
+              v-else
+              type="button"
+              :class="['page-number', { active: page === item }]"
+              :aria-current="page === item ? 'page' : undefined"
+              @click="changePage(item)"
+            >{{ item }}</button>
+          </template>
+        </div>
+        <button type="button" class="page-control" :disabled="page === totalPages" @click="changePage(page + 1)">下一页</button>
+      </nav>
     </template>
   </section>
 </template>
@@ -116,7 +164,7 @@ onMounted(loadPapers)
   display: grid;
   grid-template-columns: minmax(0, 1fr) 160px;
   gap: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 .search,
 .filter {
@@ -152,6 +200,13 @@ onMounted(loadPapers)
   background: #ffffff;
   border: 1px solid #e8edf5;
   border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(28, 63, 122, 0.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.paper-card:hover {
+  transform: translateY(-3px);
+  border-color: #c9dcff;
+  box-shadow: 0 14px 30px rgba(28, 63, 122, 0.1);
 }
 .card-top {
   display: flex;
@@ -202,9 +257,66 @@ h2 {
   opacity: 0.6;
   cursor: not-allowed;
 }
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 28px 0 8px;
+}
+.page-numbers {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.page-control,
+.page-number {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #dde4ee;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #46526b;
+  font-size: 13px;
+  cursor: pointer;
+}
+.page-control:hover:not(:disabled),
+.page-number:hover:not(.active) {
+  border-color: #8bb3ff;
+  color: #1c4fb8;
+}
+.page-number.active {
+  border-color: #2f6fe4;
+  background: #2f6fe4;
+  color: #ffffff;
+  font-weight: 600;
+}
+.page-control:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.page-gap {
+  min-width: 20px;
+  color: #97a1b5;
+  text-align: center;
+}
 @media (max-width: 560px) {
   .toolbar {
     grid-template-columns: 1fr;
+  }
+  .pagination {
+    gap: 6px;
+  }
+  .page-numbers {
+    gap: 3px;
+  }
+  .page-control {
+    padding: 0 8px;
+  }
+  .page-number {
+    min-width: 32px;
+    padding: 0 7px;
   }
 }
 </style>
