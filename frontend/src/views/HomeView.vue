@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { createUser, currentUser, deleteUser, logout, updateUser, userList } from '../api/auth'
 import ChatPanel from '../components/chat/ChatPanel.vue'
+import AssistantPage from '../features/assistant/AssistantPage.vue'
+import PracticeView from '../features/practice/PracticeView.vue'
 import { chat, connect as connectChat, disconnect as disconnectChat } from '../chat/store'
 import {
   checkin,
@@ -14,13 +16,13 @@ import {
   deletePlanTask,
   myPlans,
   policyList,
-  schoolHeatCards,
-  schoolHeatMine,
-  trackSchoolHeat,
   updateTaskStatus
 } from '../api/study'
 import { REFRESH_KEY, TOKEN_KEY } from '../api/http'
 import DashboardPanel from './DashboardPanel.vue'
+import MockExamHome from '../features/mock-exam/MockExamHome.vue'
+import SchoolAnalyticsPage from '../features/school-analytics/SchoolAnalyticsPage.vue'
+import InterviewPanel from './InterviewPanel.vue'
 import {
   createGroup,
   deleteGroup,
@@ -50,6 +52,23 @@ const policies = ref([])
 const policyLoading = ref(false)
 const policyType = ref('')
 const policyTypes = ['', '招生', '考试', '政策', '院校']
+const policyPage = ref(1)
+const policyPageSize = ref(4)
+const policyTotal = ref(0)
+const policyTotalPages = computed(() => Math.max(1, Math.ceil(policyTotal.value / policyPageSize.value)))
+const policyPageItems = computed(() => {
+  const total = policyTotalPages.value
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
+
+  const items = [1]
+  const start = Math.max(2, policyPage.value - 1)
+  const end = Math.min(total - 1, policyPage.value + 1)
+  if (start > 2) items.push('start-gap')
+  for (let item = start; item <= end; item += 1) items.push(item)
+  if (end < total - 1) items.push('end-gap')
+  items.push(total)
+  return items
+})
 
 // ===== 学习打卡（Redis + Kafka）=====
 const overview = ref(null)
@@ -57,13 +76,6 @@ const streakRank = ref([])
 const todayRank = ref([])
 const checkinForm = ref({ minutes: 30, subject: '' })
 const checkinLoading = ref(false)
-
-// ===== 院校热度（Redis + Kafka）=====
-const heatCards = ref([])
-const myTracks = ref([])
-const viewedTracks = computed(() => myTracks.value.filter((t) => t.action !== 'FOLLOW'))
-const followedTracks = computed(() => myTracks.value.filter((t) => t.action === 'FOLLOW'))
-const heatLoading = ref(false)
 
 // ===== 用户管理（管理员） =====
 const users = ref([])
@@ -220,9 +232,14 @@ async function removePlan(plan) {
 
 async function loadPolicies() {
   policyLoading.value = true
-  const data = await policyList({ page: 1, size: 20, noticeType: policyType.value })
+  const data = await policyList({
+    page: policyPage.value,
+    size: policyPageSize.value,
+    noticeType: policyType.value
+  })
   if (data.code === 200) {
     policies.value = (data.data && data.data.records) || []
+    policyTotal.value = Number(data.data && data.data.total) || 0
   } else {
     message.value = data.message || '加载资讯失败'
   }
@@ -231,7 +248,23 @@ async function loadPolicies() {
 
 function switchPolicyType(type) {
   policyType.value = type
+  policyPage.value = 1
   loadPolicies()
+}
+
+function changePolicyPage(nextPage) {
+  policyPage.value = Math.min(Math.max(nextPage, 1), policyTotalPages.value)
+  loadPolicies()
+}
+
+function syncPolicyPageSize(reload = true) {
+  const availableHeight = window.innerHeight - 310
+  const nextSize = Math.min(6, Math.max(3, Math.floor(availableHeight / 150)))
+  if (nextSize !== policyPageSize.value) {
+    policyPageSize.value = nextSize
+    policyPage.value = 1
+    if (reload) loadPolicies()
+  }
 }
 
 // ===== 学习打卡 =====
@@ -271,40 +304,6 @@ async function submitCheckin() {
     }
   } finally {
     checkinLoading.value = false
-  }
-}
-
-// ===== 院校热度 =====
-async function loadSchoolHeat() {
-  heatLoading.value = true
-  try {
-    const userId = user.value && user.value.id != null ? user.value.id : null
-    const cards = await schoolHeatCards(userId)
-    if (cards.code === 200) heatCards.value = cards.data || []
-    if (userId != null) {
-      const mine = await schoolHeatMine(userId)
-      if (mine.code === 200) myTracks.value = mine.data || []
-    }
-  } finally {
-    heatLoading.value = false
-  }
-}
-
-async function trackSchool(card, action) {
-  if (!user.value || user.value.id == null) {
-    message.value = '登录状态已失效，请重新登录后再操作'
-    return
-  }
-  const data = await trackSchoolHeat({
-    userId: user.value.id,
-    schoolId: card.schoolId,
-    schoolName: card.schoolName,
-    action
-  })
-  if (data.code === 200) {
-    await loadSchoolHeat()
-  } else {
-    message.value = data.message || '操作失败'
   }
 }
 
@@ -544,16 +543,19 @@ async function submitAssign() {
 }
 
 onMounted(async () => {
+  syncPolicyPageSize(false)
+  window.addEventListener('resize', syncPolicyPageSize)
   await loadUser()
   if (user.value && user.value.id) connectChat(user.value.id)
   await Promise.all(isAdmin.value ? [loadPolicies()] : [loadPlans(), loadPolicies()])
   if (canViewUsers.value) await loadUsers()
   if (canManageRbac.value) await loadRbac()
-  await Promise.all([loadCheckinOverview(), loadCheckinRanks(), loadSchoolHeat()])
+  await Promise.all([loadCheckinOverview(), loadCheckinRanks()])
 })
 
 onUnmounted(() => {
   disconnectChat()
+  window.removeEventListener('resize', syncPolicyPageSize)
 })
 </script>
 
@@ -581,6 +583,18 @@ onUnmounted(() => {
             <span class="nav-title">学习计划</span>
             <span class="nav-desc">拆任务、看进度</span>
           </button>
+          <button v-if="isStudent" :class="['nav-item', { active: tab === 'assistant' }]" type="button" @click="tab = 'assistant'">
+            <span class="nav-title">AI 导学助手</span>
+            <span class="nav-desc">引导答疑 / 陪伴学习</span>
+          </button>
+          <button v-if="isStudent" :class="['nav-item', { active: tab === 'practice' }]" type="button" @click="tab = 'practice'">
+            <span class="nav-title">日常练习</span>
+            <span class="nav-desc">刷题 / 错题本 / 学习统计</span>
+          </button>
+          <button v-if="isStudent" :class="['nav-item', { active: tab === 'interview' }]" type="button" @click="tab = 'interview'">
+            <span class="nav-title">复试面试</span>
+            <span class="nav-desc">多轮模拟 / AI 点评</span>
+          </button>
           <button :class="['nav-item', { active: tab === 'chat' }]" type="button" @click="tab = 'chat'">
             <span class="nav-title">
               实时消息
@@ -596,14 +610,18 @@ onUnmounted(() => {
             <span class="nav-title">政策资讯</span>
             <span class="nav-desc">招生 / 考试 / 院校</span>
           </button>
+          <button :class="['nav-item', { active: tab === 'mock' }]" type="button" @click="tab = 'mock'">
+            <span class="nav-title">独立模考</span>
+            <span class="nav-desc">限时模考 / AI 批改</span>
+          </button>
           <button
             v-if="isAdmin || isStudent"
-            :class="['nav-item', { active: tab === 'school' }]"
+            :class="['nav-item', { active: tab === 'schoolAnalytics' }]"
             type="button"
-            @click="tab = 'school'"
+            @click="tab = 'schoolAnalytics'"
           >
-            <span class="nav-title">院校热度</span>
-            <span class="nav-desc">浏览 / 关注 / 我的明细</span>
+            <span class="nav-title">智能择校</span>
+            <span class="nav-desc">冲稳保 / 对比 / 政策 / 热度</span>
           </button>
           <button
             v-if="canViewUsers"
@@ -638,8 +656,17 @@ onUnmounted(() => {
       <main class="panel">
         <p v-if="message" class="message">{{ message }}</p>
 
+        <!-- AI 导学助手（独立于实时聊天） -->
+        <AssistantPage v-if="tab === 'assistant' && isStudent" />
+
+        <!-- 日常练习与错题本 -->
+        <PracticeView v-else-if="tab === 'practice' && isStudent" />
+
+        <!-- 复试面试训练 -->
+        <InterviewPanel v-else-if="tab === 'interview' && isStudent" :user="user" />
+
         <!-- 实时消息 -->
-        <section v-if="tab === 'chat'">
+        <section v-else-if="tab === 'chat'">
           <ChatPanel :user="user" />
         </section>
 
@@ -787,49 +814,9 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <!-- 院校热度（Redis + Kafka） -->
-        <section v-else-if="tab === 'school'">
-          <div class="panel-head">
-            <h2>院校热度</h2>
-            <span class="hint">Redis 实时去重计数 · Kafka 异步聚合；热门排行见数据大屏</span>
-          </div>
-
-          <div class="heat-options">
-            <article v-for="card in heatCards" :key="card.schoolId" class="heat-option">
-              <div class="heat-option-name">{{ card.schoolName }}</div>
-              <div class="heat-option-meta">关注 {{ card.follows }} 人</div>
-              <div class="heat-option-actions">
-                <button type="button" @click="trackSchool(card, 'VIEW')">浏览</button>
-                <button
-                  type="button"
-                  :class="card.followed ? 'unfollow' : 'follow'"
-                  @click="trackSchool(card, card.followed ? 'UNFOLLOW' : 'FOLLOW')"
-                >{{ card.followed ? '取关' : '关注' }}</button>
-              </div>
-            </article>
-          </div>
-
-          <div class="rank-card heat-mine">
-            <h3>今天浏览的院校</h3>
-            <ul>
-              <li v-for="item in viewedTracks" :key="item.schoolName + item.action">
-                <span>{{ item.schoolName }}</span>
-                <span class="rank-meta">浏览</span>
-              </li>
-              <li v-if="!viewedTracks.length" class="empty-line">今天还没有浏览院校</li>
-            </ul>
-          </div>
-
-          <div class="rank-card heat-mine">
-            <h3>今天关注的院校</h3>
-            <ul>
-              <li v-for="item in followedTracks" :key="item.schoolName + item.action">
-                <span>{{ item.schoolName }}</span>
-                <span class="rank-meta">关注</span>
-              </li>
-              <li v-if="!followedTracks.length" class="empty-line">今天还没有关注院校</li>
-            </ul>
-          </div>
+        <!-- 智能择校：冲稳保推荐、院校对比、政策订阅、院校关注与埋点实时热度 -->
+        <section v-else-if="tab === 'schoolAnalytics'" class="school-analytics-section">
+          <SchoolAnalyticsPage :user-id="user ? user.id : null" :admin-mode="isAdmin" />
         </section>
 
         <!-- 政策资讯 -->
@@ -897,6 +884,23 @@ onUnmounted(() => {
               <span v-for="tag in item.subTags.split('|')" :key="tag"># {{ tag }}</span>
             </p>
           </article>
+
+          <nav v-if="!policyLoading && policyTotalPages > 1" class="policy-pager" aria-label="政策资讯分页">
+            <button class="pager-button" type="button" :disabled="policyPage === 1" @click="changePolicyPage(policyPage - 1)">上一页</button>
+            <div class="pager-numbers">
+              <template v-for="item in policyPageItems" :key="item">
+                <span v-if="typeof item === 'string'" class="pager-gap">···</span>
+                <button
+                  v-else
+                  :class="['pager-number', { active: policyPage === item }]"
+                  type="button"
+                  :aria-current="policyPage === item ? 'page' : undefined"
+                  @click="changePolicyPage(item)"
+                >{{ item }}</button>
+              </template>
+            </div>
+            <button class="pager-button" type="button" :disabled="policyPage === policyTotalPages" @click="changePolicyPage(policyPage + 1)">下一页</button>
+          </nav>
         </section>
 
         <!-- 用户管理（需要 user:view 权限） -->
@@ -1078,6 +1082,11 @@ onUnmounted(() => {
           </div>
         </section>
 
+        <!-- 独立模考 -->
+        <section v-else-if="tab === 'mock'">
+          <MockExamHome />
+        </section>
+
         <!-- 数据大屏：管理员查看平台指标，学生仅查看本人学习数据 -->
         <DashboardPanel v-else-if="tab === 'dashboard' && (isAdmin || isStudent)" :is-admin="isAdmin" />
       </main>
@@ -1132,18 +1141,23 @@ onUnmounted(() => {
   color: #2f6fe4;
 }
 .layout {
-  max-width: 1100px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 32px 24px 56px;
+  padding: 28px 24px 56px;
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 248px minmax(0, 1fr);
   gap: 24px;
 }
 .side {
-  padding: 22px;
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 20px;
   background: #ffffff;
   border: 1px solid #e8edf5;
-  border-radius: 14px;
+  border-radius: 16px;
+  box-shadow: 0 10px 28px rgba(28, 63, 122, 0.05);
   height: fit-content;
 }
 .eyebrow {
@@ -1164,17 +1178,23 @@ onUnmounted(() => {
 }
 .nav {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .nav-item {
   display: grid;
   gap: 4px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid #e8edf5;
   border-radius: 10px;
   background: #fbfcfe;
   text-align: left;
   cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+.nav-item:hover {
+  border-color: #c9dcff;
+  background: #f6f9ff;
+  transform: translateX(2px);
 }
 .nav-item.active {
   border-color: #2f6fe4;
@@ -1453,6 +1473,50 @@ onUnmounted(() => {
   color: #16233a;
   line-height: 1.5;
 }
+.policy-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 20px 0 4px;
+}
+.pager-numbers {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pager-button,
+.pager-number {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid #dde4ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #46526b;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pager-button:hover:not(:disabled),
+.pager-number:hover:not(.active) {
+  border-color: #8bb3ff;
+  color: #1c4fb8;
+}
+.pager-number.active {
+  border-color: #2f6fe4;
+  background: #2f6fe4;
+  color: #ffffff;
+  font-weight: 600;
+}
+.pager-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.pager-gap {
+  min-width: 20px;
+  color: #97a1b5;
+  text-align: center;
+}
 .tags {
   margin: 0;
   display: flex;
@@ -1541,60 +1605,6 @@ onUnmounted(() => {
 .empty-line {
   color: #97a1b5;
   font-size: 13px;
-}
-.heat-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.heat-option {
-  padding: 14px 16px;
-  background: #ffffff;
-  border: 1px solid #e8edf5;
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.heat-option-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: #16233a;
-}
-.heat-option-meta {
-  font-size: 12px;
-  color: #7a869a;
-}
-.heat-option-actions {
-  display: flex;
-  gap: 8px;
-}
-.heat-option-actions button {
-  padding: 6px 12px;
-  border: 1px solid #dde4ee;
-  border-radius: 8px;
-  background: #fbfcfe;
-  color: #1c4fb8;
-  font-size: 12px;
-  cursor: pointer;
-}
-.heat-option-actions button.follow {
-  background: #2f6fe4;
-  border-color: #2f6fe4;
-  color: #ffffff;
-}
-.heat-option-actions button.unfollow {
-  background: #ffffff;
-  border-color: #c9d3e2;
-  color: #5a6b85;
-}
-.rank-meta {
-  font-size: 12px;
-  color: #7a869a;
-}
-.heat-mine {
-  margin-top: 16px;
 }
 .user-form {
   margin-bottom: 6px;
@@ -1729,6 +1739,18 @@ onUnmounted(() => {
   gap: 6px;
 }
 @media (max-width: 860px) {
+  .layout {
+    grid-template-columns: 1fr;
+    padding: 18px 16px 40px;
+  }
+  .side {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .nav {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
   .user-row {
     grid-template-columns: 1fr;
     gap: 6px;

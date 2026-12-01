@@ -1,5 +1,6 @@
 package com.demo.scaffoldbackend.chat;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -9,6 +10,7 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 import org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean;
+import org.springframework.scheduling.TaskScheduler;
 
 import java.security.Principal;
 
@@ -24,10 +26,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final ChatWsTicketService ticketService;
     private final StompAuthChannelInterceptor authChannelInterceptor;
+    private final ObjectProvider<TaskScheduler> taskSchedulerProvider;
 
-    public WebSocketConfig(ChatWsTicketService ticketService, StompAuthChannelInterceptor authChannelInterceptor) {
+    public WebSocketConfig(ChatWsTicketService ticketService,
+                           StompAuthChannelInterceptor authChannelInterceptor,
+                           ObjectProvider<TaskScheduler> taskSchedulerProvider) {
         this.ticketService = ticketService;
         this.authChannelInterceptor = authChannelInterceptor;
+        this.taskSchedulerProvider = taskSchedulerProvider;
     }
 
     @Override
@@ -49,7 +55,17 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         // 简单内存 broker：/topic 广播、/queue 点对点（用户队列）
-        registry.enableSimpleBroker("/topic", "/queue");
+        //
+        // 启用 STOMP 心跳：与客户端 stompjs 的 heartbeatIncoming/Outgoing=10000 对应。
+        // 若此处不设置，服务端 CONNECTED 帧会回填 heart-beat:0,0，协商后双方都不发心跳，
+        // 客户端配置形同虚设。设置后双向每 10 秒 PING/PONG，客户端约 20 秒无响应即主动断开重连。
+        //
+        // Spring Framework 7 还必须显式传入 TaskScheduler，否则 SimpleBrokerMessageHandler
+        // 启动时会抛 "Heartbeat values configured but no TaskScheduler provided"。
+        // 用 ObjectProvider 延迟取框架自带的 messageBrokerTaskScheduler，避免配置类循环依赖。
+        registry.enableSimpleBroker("/topic", "/queue")
+                .setHeartbeatValue(new long[]{10000, 10000})
+                .setTaskScheduler(taskSchedulerProvider.getObject());
         registry.setApplicationDestinationPrefixes(ChatDestinations.APP_PREFIX);
         registry.setUserDestinationPrefix("/user");
     }
