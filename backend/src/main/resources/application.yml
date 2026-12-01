@@ -64,6 +64,14 @@ spring:
           ssl:
             enable: true
 
+  # Elasticsearch 全文检索（Docker 单节点，开发环境关闭安全认证）
+  elasticsearch:
+    uris: ${ES_URIS:http://127.0.0.1:9200}
+    username: ${ES_USERNAME:}
+    password: ${ES_PASSWORD:}
+    connection-timeout: 5s
+    socket-timeout: 30s
+
 mybatis-plus:
   mapper-locations: classpath:mapper/*.xml
   type-aliases-package: com.demo.scaffoldbackend.entity
@@ -101,3 +109,32 @@ logging:
   level:
     com.zaxxer.hikari: DEBUG
     com.mysql.cj: DEBUG
+
+
+
+# ===== 全文检索模块配置 =====
+search:
+  # 统一搜索索引名（所有可搜索业务数据归一到该索引，用 docType 区分）
+  index-name: kaoyan_search
+  # 启动时是否执行全量同步（MySQL -> ES），首次部署必须为 true
+  full-sync-on-startup: true
+  # 全量同步前是否先清空索引（重建场景用 true；常规启动保持 false，仅 upsert 合并）
+  full-sync-recreate: false
+  # 搜索默认每页大小
+  default-size: 10
+
+# ===== Canal 增量同步配置（消费 MySQL binlog 实时写 ES）=====
+canal:
+  # 是否启用 Canal 增量消费者（本地无 canal-server 时可设 false，仅靠启动全量同步也能搜索）
+  enabled: ${CANAL_ENABLED:true}
+  # canal-server 地址（Docker 部署映射到宿主机 11111）
+  server: ${CANAL_SERVER:127.0.0.1:11111}
+  # 订阅的 destination（canal-server 实例名）
+  destination: ${CANAL_DESTINATION:example}
+  username: ${CANAL_USERNAME:}
+  password: ${CANAL_PASSWORD:}
+  # 订阅规则：kaoyan 库下所有表；可按需细化为 kaoyan.question_content,kaoyan.school_major,...
+  subscribe: ${CANAL_SUBSCRIBE:kaoyan\..*}
+  # 拉取批大小与间隔
+  batch-size: 100
+  poll-interval-ms: 1000
