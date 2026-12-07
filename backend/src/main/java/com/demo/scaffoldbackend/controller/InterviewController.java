@@ -16,9 +16,12 @@ import com.demo.scaffoldbackend.vo.InterviewSessionVO;
 import com.demo.scaffoldbackend.vo.InterviewTurnVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 复试 AI 训练模块
@@ -33,7 +36,19 @@ public class InterviewController {
 
     private final InterviewService interviewService;
 
+    /** 单场面试最长时长（分钟），与 Quartz 自动放弃共用同一个配置项 */
+    @Value("${interview.reminder.max-session-minutes:60}")
+    private int maxSessionMinutes;
+
     // ==================== 会话 / 问答 / 报告 ====================
+
+    /** 面试配置：前端单场倒计时使用 */
+    @GetMapping("/config")
+    public Result<Map<String, Object>> config() {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("maxSessionMinutes", maxSessionMinutes);
+        return Result.success(data);
+    }
 
     /** 开始一场模拟面试 */
     @PostMapping("/sessions")

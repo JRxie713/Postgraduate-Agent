@@ -5,6 +5,7 @@ import {
   finishInterview,
   generateFollowUp,
   getCurrentQuestion,
+  getInterviewConfig,
   getInterviewReport,
   getInterviewSession,
   heartbeatInterview,
@@ -65,6 +66,73 @@ const englishResultVisible = ref(false)
 const reminders = ref([])
 let reminderTimer = null
 
+// ===== 单场面试倒计时：上限来自后端 interview.reminder.max-session-minutes =====
+const maxSessionMinutes = ref(60)
+const remainingSeconds = ref(0)
+let countdownTimer = null
+let countdownDeadline = 0
+
+const countdownText = computed(() => {
+  const total = Math.max(0, remainingSeconds.value)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+})
+const countdownUrgent = computed(() => {
+  const total = Math.max(1, Number(maxSessionMinutes.value) || 60) * 60
+  const threshold = Math.min(300, Math.max(10, Math.round(total * 0.1)))
+  return remainingSeconds.value > 0 && remainingSeconds.value <= threshold
+})
+const countdownExpired = computed(() => remainingSeconds.value <= 0)
+
+function stopCountdown() {
+  if (countdownTimer) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+}
+
+// 以会话创建时间为起点计算剩余时长，换题、追问、继续作答都不会重置
+function startCountdown() {
+  stopCountdown()
+  if (!session.value || session.value.status !== 'ongoing') return
+  const limit = Math.max(1, Number(maxSessionMinutes.value) || 60)
+  const startedAt = session.value.createTime ? new Date(session.value.createTime).getTime() : Date.now()
+  const base = Number.isFinite(startedAt) ? startedAt : Date.now()
+  countdownDeadline = base + limit * 60 * 1000
+  remainingSeconds.value = Math.max(0, Math.ceil((countdownDeadline - Date.now()) / 1000))
+  if (remainingSeconds.value <= 0) return
+  countdownTimer = setInterval(() => {
+    remainingSeconds.value = Math.max(0, Math.ceil((countdownDeadline - Date.now()) / 1000))
+    if (remainingSeconds.value <= 0) stopCountdown()
+  }, 1000)
+}
+
+async function loadInterviewConfig() {
+  try {
+    const data = await getInterviewConfig()
+    if (data.code === 200 && data.data && data.data.maxSessionMinutes) {
+      maxSessionMinutes.value = Number(data.data.maxSessionMinutes) || 60
+      // 配置返回较晚时，按新上限重新计算剩余时间
+      if (session.value && session.value.status === 'ongoing') startCountdown()
+    }
+  } catch (e) {
+    // 配置读取失败时保持默认 60 分钟，不阻塞答题
+  }
+}
+
+// 进入会话 / 会话状态变化时自动开关倒计时
+watch(
+  () => (session.value ? `${session.value.id}|${session.value.status}|${session.value.createTime || ''}` : ''),
+  () => {
+    if (session.value && session.value.status === 'ongoing') {
+      startCountdown()
+    } else {
+      stopCountdown()
+    }
+  }
+)
+
 async function pollReminders() {
   if (!props.user || props.user.id == null) return
   const data = await interviewReminders(props.user.id)
@@ -93,11 +161,13 @@ async function checkCurrentSession() {
 }
 
 onMounted(() => {
+  loadInterviewConfig()
   pollReminders()
   reminderTimer = setInterval(pollReminders, 15000)
 })
 
 onUnmounted(() => {
+  stopCountdown()
   if (reminderTimer) clearInterval(reminderTimer)
 })
 
@@ -365,7 +435,7 @@ async function endInterview() {
       // 只生成报告，不自动打开：避免没来得及验证「未读报告提醒」就被标记已读
       report.value = null
       reportReady.value = true
-      message.value = '面试已结束，报告已生成。点击「查看报告」阅读（未查看不会标记为已读）'
+      message.value = '面试已结束，报告已生成。点击「查看报告」阅读'
     } else {
       message.value = data.message || '生成报告失败'
     }
@@ -443,7 +513,7 @@ async function openHistory(item) {
     subTab.value = 'train'
     if (item.status === 'finished') {
       await loadReport(item.id)
-    } else {
+    } else if (item.status === 'ongoing') {
       await loadQuestion()
     }
   } finally {
@@ -611,6 +681,15 @@ function switchSub(name) {
           <p class="q-text">{{ turn.question }}</p>
         </div>
 
+        <p
+          v-if="turn && !answered"
+          :class="['countdown-hint', { urgent: countdownUrgent, expired: countdownExpired }]"
+        >
+          单场面试最长 {{ maxSessionMinutes }} 分钟 · 剩余
+          <strong>{{ countdownText }}</strong>
+          <span v-if="countdownExpired">，已超过单场最长时长，请尽快结束并生成报告</span>
+        </p>
+
         <textarea
           v-if="turn && !answered"
           v-model="answer"
@@ -656,6 +735,13 @@ function switchSub(name) {
         </template>
       </div>
 
+      <!-- 已放弃：不生成报告，提示重新开一场 -->
+      <div v-else-if="session.status === 'abandoned'" class="card">
+        <h3>该场面试已放弃</h3>
+        <p class="summary">这场面试没有生成报告，请重新开一场。</p>
+        <button class="primary" type="button" @click="resetInterview">重新开一场</button>
+      </div>
+
       <!-- 已结束：报告 -->
       <div v-else class="card">
         <div v-if="report" class="report">
@@ -698,7 +784,6 @@ function switchSub(name) {
         </div>
         <div v-else-if="reportReady">
           <h3>面试报告已生成</h3>
-          <p class="summary">报告已生成但尚未查看。点击下方按钮阅读后才会计入「已读」，不点不会标记已读。</p>
           <button class="primary" type="button" @click="viewReport">查看报告</button>
         </div>
         <p v-else class="empty">报告生成中…</p>
@@ -717,7 +802,10 @@ function switchSub(name) {
           <div v-else class="history">
             <div v-for="item in history" :key="item.id" class="history-row">
               <button class="h-open" type="button" @click="openHistory(item)">
-                <span class="h-main">{{ item.major }} · {{ typeText(item.trainingType) }}</span>
+                <span class="h-main">
+                  {{ item.major }} · {{ typeText(item.trainingType) }}
+                  <em v-if="item.status === 'finished' && item.reportRead === 0" class="h-unread">报告未读</em>
+                </span>
                 <span class="h-meta">{{ difficultyText(item.difficulty) }} · {{ statusText(item.status) }}</span>
                 <span class="h-score">{{ item.score == null ? '—' : scoreOf(item.score) + ' 分' }}</span>
                 <span class="h-time">{{ String(item.createTime || '').replace('T', ' ').slice(0, 16) }}</span>
@@ -941,6 +1029,11 @@ function switchSub(name) {
 .report-cols ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .report-cols li { font-size: 13px; line-height: 1.7; color: #46526b; word-break: break-word; }
 .muted { color: #97a1b5; }
+.countdown-hint { margin: 0 0 8px; font-size: 12px; color: #5a6b85; }
+.countdown-hint strong { margin-left: 4px; color: #2f6fe4; font-size: 14px; }
+.countdown-hint.urgent strong { color: #d97706; }
+.countdown-hint.expired { color: #d92d20; }
+.countdown-hint.expired strong { color: #d92d20; }
 .history-block { display: grid; gap: 10px; }
 .history-title { margin: 0; font-size: 14px; color: #16233a; }
 .history { display: grid; gap: 10px; }
@@ -960,6 +1053,10 @@ function switchSub(name) {
 }
 .h-abandon:hover { background: #fef3f2; }
 .h-main { font-weight: 600; }
+.h-unread {
+  margin-left: 8px; padding: 1px 6px; border-radius: 6px;
+  background: #fef3f2; color: #d92d20; font-size: 11px; font-style: normal; font-weight: 600;
+}
 .h-meta { font-size: 12px; color: #7a869a; }
 .h-score { color: #2f6fe4; text-align: right; }
 .h-time { font-size: 12px; color: #97a1b5; text-align: right; }
