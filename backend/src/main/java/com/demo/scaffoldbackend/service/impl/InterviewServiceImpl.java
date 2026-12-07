@@ -35,6 +35,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -126,10 +127,30 @@ public class InterviewServiceImpl implements InterviewService {
         if (userId == null) {
             throw new BusinessException(400, "userId 不能为空");
         }
-        return sessionMapper.selectList(Wrappers.<InterviewSession>lambdaQuery()
+        List<InterviewSessionVO> list = sessionMapper.selectList(Wrappers.<InterviewSession>lambdaQuery()
                         .eq(InterviewSession::getUserId, userId)
                         .orderByDesc(InterviewSession::getCreateTime))
                 .stream().map(this::toSessionVO).collect(Collectors.toList());
+
+        // 给已结束的会话补上报告已读状态，供历史列表标红"报告未读"
+        List<Integer> finishedIds = list.stream()
+                .filter(v -> STATUS_FINISHED.equals(v.getStatus()))
+                .map(InterviewSessionVO::getId)
+                .collect(Collectors.toList());
+        if (!finishedIds.isEmpty()) {
+            Map<Integer, Integer> readMap = reportMapper.selectList(Wrappers.<InterviewReport>lambdaQuery()
+                            .in(InterviewReport::getSessionId, finishedIds))
+                    .stream()
+                    .filter(r -> r.getSessionId() != null)
+                    .collect(Collectors.toMap(InterviewReport::getSessionId,
+                            r -> r.getReportRead() == null ? 0 : r.getReportRead(), (a, b) -> b));
+            list.forEach(v -> {
+                if (STATUS_FINISHED.equals(v.getStatus())) {
+                    v.setReportRead(readMap.getOrDefault(v.getId(), 0));
+                }
+            });
+        }
+        return list;
     }
 
     @Override

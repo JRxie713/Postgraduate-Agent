@@ -40,6 +40,9 @@ public class InterviewSessionVO {
     /** 最终总分 */
     private Double score;
 
+    /** 报告是否已读：0 未读、1 已读；没有报告时为 null */
+    private Integer reportRead;
+
     /** 开始时间 */
     private LocalDateTime createTime;
 
