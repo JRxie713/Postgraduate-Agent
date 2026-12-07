@@ -50,12 +50,16 @@ const session = ref(null)
 const turn = ref(null)
 const answer = ref('')
 const report = ref(null)
+// 报告已生成但尚未查看：先显示「查看报告」按钮，点击后才真正拉取（拉取才会标记已读）
+const reportReady = ref(false)
 const history = ref([])
 const englishHistory = ref([])
 const historyLoading = ref(false)
 
 const englishText = ref('')
 const englishResult = ref(null)
+// 批改结果已生成但尚未查看：先显示「查看批改结果」按钮
+const englishResultVisible = ref(false)
 
 // 超时未作答提醒（每 15 秒轮询一次，对应后端 Quartz 定时任务）
 const reminders = ref([])
@@ -271,6 +275,7 @@ async function beginInterview() {
     if (data.code === 200) {
       session.value = data.data
       report.value = null
+      reportReady.value = false
       turn.value = null
       answer.value = ''
       await loadQuestion()
@@ -357,14 +362,24 @@ async function endInterview() {
     const data = await finishInterview(session.value.id)
     if (data.code === 200) {
       session.value.status = 'finished'
-      await loadReport(session.value.id)
-      message.value = '面试已结束，报告生成完毕'
+      // 只生成报告，不自动打开：避免没来得及验证「未读报告提醒」就被标记已读
+      report.value = null
+      reportReady.value = true
+      message.value = '面试已结束，报告已生成。点击「查看报告」阅读（未查看不会标记为已读）'
     } else {
       message.value = data.message || '生成报告失败'
     }
   } finally {
     busy.value = false
   }
+}
+
+// 用户主动点击「查看报告」才拉取，GET /report 会把 report_read 置 1
+async function viewReport() {
+  if (!session.value) return
+  reportReady.value = false
+  await loadReport(session.value.id)
+  if (!report.value) reportReady.value = true
 }
 
 async function loadReport(id) {
@@ -380,6 +395,7 @@ function resetInterview() {
   session.value = null
   turn.value = null
   report.value = null
+  reportReady.value = false
   answer.value = ''
   message.value = ''
   reviewIndex.value = null
@@ -405,6 +421,7 @@ async function loadHistory() {
 // 点开一条自我介绍批改记录：回到批改页展示当时的评分与建议
 function openEnglishHistory(item) {
   englishResult.value = item
+  englishResultVisible.value = true
   englishText.value = item.introduction || ''
   subTab.value = 'english'
   message.value = ''
@@ -421,6 +438,7 @@ async function openHistory(item) {
     }
     session.value = detail.data
     report.value = null
+    reportReady.value = false
     turn.value = null
     subTab.value = 'train'
     if (item.status === 'finished') {
@@ -447,6 +465,9 @@ async function submitEnglish() {
     )
     if (data.code === 200) {
       englishResult.value = data.data
+      // 批改完成先不展示结果，等用户点「查看批改结果」
+      englishResultVisible.value = false
+      message.value = '批改已完成，点击「查看批改结果」查看'
     } else {
       message.value = data.message || '批改失败'
     }
@@ -675,6 +696,11 @@ function switchSub(name) {
             </div>
           </div>
         </div>
+        <div v-else-if="reportReady">
+          <h3>面试报告已生成</h3>
+          <p class="summary">报告已生成但尚未查看。点击下方按钮阅读后才会计入「已读」，不点不会标记已读。</p>
+          <button class="primary" type="button" @click="viewReport">查看报告</button>
+        </div>
         <p v-else class="empty">报告生成中…</p>
 
         <button class="primary" type="button" @click="resetInterview">再来一场</button>
@@ -742,7 +768,13 @@ function switchSub(name) {
         </div>
       </div>
 
-      <div v-if="englishResult" class="card">
+      <div v-if="englishResult && !englishResultVisible" class="card">
+        <h3>批改已完成</h3>
+        <p class="summary">批改结果已生成，点击下方按钮查看。</p>
+        <button class="primary" type="button" @click="englishResultVisible = true">查看批改结果</button>
+      </div>
+
+      <div v-if="englishResult && englishResultVisible" class="card">
         <div class="report-head">
           <div>
             <h3>批改结果</h3>
