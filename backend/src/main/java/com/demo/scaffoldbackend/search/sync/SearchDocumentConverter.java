@@ -1,6 +1,9 @@
 package com.demo.scaffoldbackend.search.sync;
 
 import com.demo.scaffoldbackend.search.document.SearchDocument;
+import com.demo.scaffoldbackend.search.service.PinyinService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -10,9 +13,20 @@ import java.util.Map;
  * <p>
  * 全量同步（JdbcTemplate 查 List&lt;Map&gt;）与 Canal 增量（binlog 列）都走这里，
  * 保证两种来源的字段映射完全一致。row 的键为下划线列名。
+ * <p>
+ * 本转换器负责业务字段 + 拼音字段；语义向量由 {@code EmbeddingService.fillVectors}
+ * 在同步链路中批量计算（避免单条调用拖慢全量同步）。
  */
 @Component
 public class SearchDocumentConverter {
+
+    private static final Logger log = LoggerFactory.getLogger(SearchDocumentConverter.class);
+
+    private final PinyinService pinyinService;
+
+    public SearchDocumentConverter(PinyinService pinyinService) {
+        this.pinyinService = pinyinService;
+    }
 
     /** 表名 → 文档类型 */
     public static String docTypeOf(String table) {
@@ -56,7 +70,18 @@ public class SearchDocumentConverter {
             case "interview" -> fillInterview(doc, row);
             default -> { /* 已过滤 */ }
         }
+        enrichPinyin(doc);
         return doc;
+    }
+
+    /** 回填 title/content 的拼音字段，失败不影响主流程。 */
+    private void enrichPinyin(SearchDocument doc) {
+        try {
+            doc.setTitlePinyin(pinyinService.toPinyin(doc.getTitle()));
+            doc.setContentPinyin(pinyinService.toPinyin(doc.getContent()));
+        } catch (Exception e) {
+            log.warn("[SEARCH] 文档 {} 拼音转换失败：{}", doc.getId(), e.getMessage());
+        }
     }
 
     private void fillQuestion(SearchDocument doc, Map<String, Object> row) {

@@ -35,6 +35,14 @@ public class SearchDocument {
     @Field(type = FieldType.Text, analyzer = "ik_max_word", searchAnalyzer = "ik_smart")
     private String content;
 
+    /** 标题拼音（全拼小写、空格分词），用于错别字 / 同音词容错检索 */
+    @Field(type = FieldType.Text, analyzer = "standard", searchAnalyzer = "standard")
+    private String titlePinyin;
+
+    /** 正文拼音（全拼小写、空格分词），用于错别字 / 同音词容错检索 */
+    @Field(type = FieldType.Text, analyzer = "standard", searchAnalyzer = "standard")
+    private String contentPinyin;
+
     // ===== 题目（question_content）专属字段 =====
     @Field(type = FieldType.Text, analyzer = "ik_max_word", searchAnalyzer = "ik_smart")
     private String optionInfo;
@@ -108,4 +116,11 @@ public class SearchDocument {
 
     @Field(type = FieldType.Keyword)
     private String updateTime;
+
+    /**
+     * 语义向量：embedding 模型输出，dims 由 search.embedding.dims 控制（默认 1536）。
+     * 为空（未算出 / 未开启）的文档不参与 knn 语义检索，但仍可被全文检索命中。
+     */
+    @Field(type = FieldType.Dense_Vector, dims = 1536)
+    private float[] vector;
 }

@@ -30,6 +30,10 @@ public class SearchIndexInitializer implements ApplicationRunner {
     @Value("${search.index-name:kaoyan_search}")
     private String indexName;
 
+    /** 语义向量维度，须与所选 embedding 模型一致（默认 1536，对应 text-embedding-3-small） */
+    @Value("${search.embedding.dims:1536}")
+    private int embeddingDims;
+
     public SearchIndexInitializer(ElasticsearchClient esClient) {
         this.esClient = esClient;
     }
@@ -124,7 +128,12 @@ public class SearchIndexInitializer implements ApplicationRunner {
                 + "\"isFollowup\":{\"type\":\"integer\"},"
                 + "\"enabled\":{\"type\":\"integer\"},"
                 + "\"createTime\":{\"type\":\"keyword\"},"
-                + "\"updateTime\":{\"type\":\"keyword\"}"
+                + "\"updateTime\":{\"type\":\"keyword\"},"
+                // 拼音子字段：standard 分词，供错别字 / 同音词容错检索
+                + "\"titlePinyin\":{\"type\":\"text\",\"analyzer\":\"standard\",\"search_analyzer\":\"standard\"},"
+                + "\"contentPinyin\":{\"type\":\"text\",\"analyzer\":\"standard\",\"search_analyzer\":\"standard\"},"
+                // 语义向量：index=true 才支持 knn 检索，similarity 用 cosine
+                + "\"vector\":{\"type\":\"dense_vector\",\"dims\":" + embeddingDims + ",\"index\":true,\"similarity\":\"cosine\"}"
                 + "}}";
     }
 }

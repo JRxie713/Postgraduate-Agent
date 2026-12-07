@@ -5,6 +5,7 @@ import com.alibaba.otter.canal.client.CanalConnectors;
 import com.alibaba.otter.canal.protocol.CanalEntry;
 import com.alibaba.otter.canal.protocol.Message;
 import com.demo.scaffoldbackend.search.document.SearchDocument;
+import com.demo.scaffoldbackend.search.service.EmbeddingService;
 import com.demo.scaffoldbackend.search.sync.SearchDocumentConverter;
 import com.google.protobuf.InvalidProtocolBufferException;
 import org.slf4j.Logger;
@@ -37,6 +38,7 @@ public class CanalConsumer {
 
     private final ElasticsearchOperations esOps;
     private final SearchDocumentConverter converter;
+    private final EmbeddingService embeddingService;
 
     @Value("${canal.enabled:true}")
     private boolean enabled;
@@ -65,9 +67,11 @@ public class CanalConsumer {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private ExecutorService executor;
 
-    public CanalConsumer(ElasticsearchOperations esOps, SearchDocumentConverter converter) {
+    public CanalConsumer(ElasticsearchOperations esOps, SearchDocumentConverter converter,
+                         EmbeddingService embeddingService) {
         this.esOps = esOps;
         this.converter = converter;
+        this.embeddingService = embeddingService;
     }
 
     /** Spring 容器就绪后启动（由 CanalConsumerBoot 触发，避免依赖未就绪）。 */
@@ -177,6 +181,8 @@ public class CanalConsumer {
         if (doc == null) {
             return;
         }
+        // 增量单条计算语义向量（失败为 null，不影响落库）
+        embeddingService.fillVectors(List.of(doc));
         esOps.save(doc);
         log.debug("[CANAL] upsert {} -> {}", table, doc.getId());
     }
