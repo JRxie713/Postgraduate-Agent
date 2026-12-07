@@ -80,7 +80,7 @@ function timeText(value) {
   background: #f1f5fd;
 }
 .session-item.active {
-  background: #e8f0ff;
+  background: var(--brand-50);
 }
 .avatar {
   flex: none;

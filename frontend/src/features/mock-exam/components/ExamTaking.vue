@@ -349,18 +349,18 @@ onUnmounted(() => {
   gap: 16px;
   padding: 18px 20px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 14px;
 }
 .exam-bar h2 {
   margin: 0 0 6px;
   font-size: 18px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .exam-bar p {
   margin: 0;
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .countdown {
   display: flex;
@@ -369,8 +369,8 @@ onUnmounted(() => {
   gap: 2px;
   padding: 8px 16px;
   border-radius: 10px;
-  background: #eef4ff;
-  color: #1c4fb8;
+  background: var(--brand-50);
+  color: var(--brand-700);
   min-width: 120px;
 }
 .countdown.danger {
@@ -407,13 +407,13 @@ onUnmounted(() => {
 .question-card {
   padding: 18px 20px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 14px;
   scroll-margin-top: 16px;
 }
 .question-card.active {
   border-color: #b9cff7;
-  box-shadow: 0 0 0 2px #eef4ff;
+  box-shadow: 0 0 0 2px var(--brand-50);
 }
 .question-card header {
   display: flex;
@@ -427,7 +427,7 @@ onUnmounted(() => {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: #2f6fe4;
+  background: var(--color-primary);
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
@@ -435,24 +435,24 @@ onUnmounted(() => {
 .type {
   padding: 1px 9px;
   border-radius: 999px;
-  background: #e8f0ff;
-  color: #1c4fb8;
+  background: var(--brand-50);
+  color: var(--brand-700);
   font-size: 11px;
 }
 .score {
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .save-state {
   margin-left: auto;
   font-size: 12px;
-  color: #97a1b5;
+  color: var(--color-text-faint);
 }
 .stem {
   margin: 12px 0 14px;
   font-size: 14px;
   line-height: 1.8;
-  color: #16233a;
+  color: var(--color-text);
   white-space: pre-wrap;
 }
 .options {
@@ -464,18 +464,18 @@ onUnmounted(() => {
   align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 10px;
   background: #fbfcfe;
   text-align: left;
   font-size: 13px;
-  color: #46526b;
+  color: var(--color-text-body);
   cursor: pointer;
 }
 .option.selected {
-  border-color: #2f6fe4;
-  background: #eef4ff;
-  color: #1c4fb8;
+  border-color: var(--color-primary);
+  background: var(--brand-50);
+  color: var(--brand-700);
 }
 .opt-key {
   font-weight: 600;
@@ -488,11 +488,11 @@ onUnmounted(() => {
   width: 100%;
   box-sizing: border-box;
   padding: 12px;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 10px;
   font-size: 13px;
   line-height: 1.7;
-  color: #16233a;
+  color: var(--color-text);
   resize: vertical;
   font-family: inherit;
 }
@@ -510,7 +510,7 @@ onUnmounted(() => {
   border: 1px dashed #b9cff7;
   border-radius: 999px;
   background: #f7faff;
-  color: #1c4fb8;
+  color: var(--brand-700);
   font-size: 12px;
   cursor: pointer;
 }
@@ -523,13 +523,13 @@ onUnmounted(() => {
   color: #067647;
 }
 .ocr-tip {
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .preview {
   margin-top: 10px;
   max-width: 220px;
   max-height: 160px;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 10px;
 }
 .navigator {
@@ -537,34 +537,34 @@ onUnmounted(() => {
   top: 16px;
   padding: 18px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 14px;
 }
 .navigator h3 {
   margin: 0 0 12px;
   font-size: 15px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .progress-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .progress-line strong {
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .progress {
   height: 6px;
   margin: 8px 0 14px;
   border-radius: 999px;
-  background: #eef1f6;
+  background: var(--color-surface-sub);
   overflow: hidden;
 }
 .progress div {
   height: 100%;
-  background: linear-gradient(90deg, #4c8bf5, #2f6fe4);
+  background: linear-gradient(90deg, var(--color-primary), var(--color-primary));
   transition: width 0.25s ease;
 }
 .number-grid {
@@ -574,10 +574,10 @@ onUnmounted(() => {
 }
 .num {
   padding: 7px 0;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 8px;
   background: #ffffff;
-  color: #46526b;
+  color: var(--color-text-body);
   font-size: 12px;
   cursor: pointer;
 }
@@ -587,16 +587,16 @@ onUnmounted(() => {
   color: #067647;
 }
 .num.current {
-  border-color: #2f6fe4;
-  background: #eef4ff;
-  color: #1c4fb8;
+  border-color: var(--color-primary);
+  background: var(--brand-50);
+  color: var(--brand-700);
 }
 .legend {
   display: flex;
   gap: 14px;
   margin: 14px 0;
   font-size: 11px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .legend span {
   display: inline-flex;
@@ -606,7 +606,7 @@ onUnmounted(() => {
 .dot {
   width: 10px;
   height: 10px;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 3px;
   background: #ffffff;
 }
@@ -624,14 +624,14 @@ onUnmounted(() => {
 }
 .submit {
   border: none;
-  background: #2f6fe4;
+  background: var(--color-primary);
   color: #ffffff;
   margin-bottom: 8px;
 }
 .ghost {
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   background: #ffffff;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 @media (max-width: 900px) {
   .layout {

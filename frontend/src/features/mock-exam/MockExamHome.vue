@@ -80,7 +80,7 @@ function backToList() {
   padding: 24px 28px 56px;
   background: #f4f7fb;
   min-height: 100%;
-  color: #16233a;
+  color: var(--color-text);
 }
 .mock-header {
   display: flex;
@@ -94,7 +94,7 @@ function backToList() {
   margin: 0 0 6px;
   font-size: 12px;
   letter-spacing: 1px;
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 h1 {
   margin: 0;
@@ -103,7 +103,7 @@ h1 {
 .sub {
   margin: 6px 0 0;
   font-size: 13px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .tabs {
   display: flex;
@@ -111,16 +111,16 @@ h1 {
 }
 .tab {
   padding: 8px 18px;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 999px;
   background: #ffffff;
-  color: #46526b;
+  color: var(--color-text-body);
   font-size: 13px;
   cursor: pointer;
 }
 .tab.active {
-  border-color: #2f6fe4;
-  background: #eef4ff;
-  color: #1c4fb8;
+  border-color: var(--color-primary);
+  background: var(--brand-50);
+  color: var(--brand-700);
 }
 </style>

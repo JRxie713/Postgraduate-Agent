@@ -146,7 +146,7 @@ watch(() => props.message.fileId, () => {
   white-space: pre-wrap;
 }
 .bubble.mine {
-  background: linear-gradient(135deg, #2f6fe4, #4a8cf5);
+  background: linear-gradient(135deg, var(--color-primary), #4a8cf5);
   color: #fff;
 }
 .bubble.media {
@@ -154,7 +154,7 @@ watch(() => props.message.fileId, () => {
   background: #f1f4f9;
 }
 .bubble.mine.media {
-  background: #e8f0ff;
+  background: var(--brand-50);
 }
 .text {
   white-space: pre-wrap;
@@ -194,8 +194,8 @@ watch(() => props.message.fileId, () => {
   flex: none;
   padding: 5px 7px;
   border-radius: 7px;
-  background: #e8f0ff;
-  color: #2f6fe4;
+  background: var(--brand-50);
+  color: var(--color-primary);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.5px;

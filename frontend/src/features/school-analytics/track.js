@@ -39,6 +39,7 @@ export function track(userId, eventType, payload = {}, page = PAGE) {
  *
  * 页面卸载后普通 fetch 会被浏览器取消，这里用 keepalive + 令牌头单独发一次。
  */
+/*把收到的参数拼成一个对象*/
 export function trackStayOnLeave(userId, durationMs, schoolName = '', page = PAGE) {
   if (!userId || !durationMs || durationMs < 1000) {
     return

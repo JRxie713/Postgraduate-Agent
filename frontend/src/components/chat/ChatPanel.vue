@@ -276,13 +276,13 @@ async function onAddMembers(memberIds) {
   border: 1px solid #dbe5f5;
   border-radius: 9px;
   background: #fff;
-  color: #2f6fe4;
+  color: var(--color-primary);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
 .new-btn:hover {
-  background: #eef4ff;
+  background: var(--brand-50);
 }
 .new-panel {
   margin: 0 8px 8px;
@@ -309,7 +309,7 @@ async function onAddMembers(memberIds) {
 }
 .tabs button.active {
   background: #e6efff;
-  color: #2f6fe4;
+  color: var(--color-primary);
   font-weight: 600;
 }
 .control {
@@ -350,7 +350,7 @@ async function onAddMembers(memberIds) {
   padding: 6px;
   border: 0;
   border-radius: 7px;
-  background: #2f6fe4;
+  background: var(--color-primary);
   color: #fff;
   font-size: 12px;
   cursor: pointer;
@@ -408,7 +408,7 @@ async function onAddMembers(memberIds) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #2f6fe4, #7a5af8);
+  background: linear-gradient(135deg, var(--color-primary), #7a5af8);
   color: #fff;
   font-size: 12px;
   font-weight: 700;

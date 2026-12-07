@@ -48,18 +48,18 @@ defineEmits(['confirm', 'cancel'])
 h3 {
   margin: 0 0 12px;
   font-size: 18px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .summary {
   margin: 0 0 8px;
   font-size: 14px;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 .hint {
   margin: 0 0 20px;
   font-size: 12px;
   line-height: 1.7;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .actions {
   display: flex;
@@ -73,13 +73,13 @@ button {
   cursor: pointer;
 }
 .ghost {
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   background: #ffffff;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 .primary {
   border: none;
-  background: #2f6fe4;
+  background: var(--color-primary);
   color: #ffffff;
 }
 button:disabled {
