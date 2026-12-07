@@ -15,7 +15,7 @@ export const recommendSchools = (body) =>
 
 export const compareSchools = (body) =>
   request('/school/compare', { method: 'POST', body })
-
+/*发给后端*/
 export const reportEvent = (body) =>
   request('/school/events', { method: 'POST', body })
 

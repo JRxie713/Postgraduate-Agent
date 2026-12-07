@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="sa-recommend">
     <div class="sa-card">
       <div class="sa-card-head">
@@ -388,7 +388,7 @@ function percent(value) {
   color: #fff;
 }
 .sa-btn-primary:hover {
-  background: #1d4ed8;
+  background: var(--color-primary);
 }
 .sa-btn:disabled {
   opacity: 0.6;

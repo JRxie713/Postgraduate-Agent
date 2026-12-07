@@ -594,7 +594,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 14px;
   margin-bottom: 24px;
-  border-bottom: 1px solid #e8edf5;
+  border-bottom: 1px solid var(--color-line);
 }
 .tab {
   padding: 0 2px 12px;
@@ -609,7 +609,7 @@ onBeforeUnmount(() => {
 .tab.active {
   color: #1c3f7a;
   font-weight: 600;
-  border-bottom-color: #2f6fe4;
+  border-bottom-color: var(--color-primary);
 }
 .form {
   display: grid;
@@ -627,14 +627,14 @@ onBeforeUnmount(() => {
   padding: 11px 12px;
   font-size: 14px;
   color: #1b2434;
-  background: #f7f9fc;
-  border: 1px solid #dde4ee;
+  background: var(--color-surface-sub);
+  border: 1px solid var(--color-line-strong);
   border-radius: 10px;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .field input:focus {
-  border-color: #2f6fe4;
+  border-color: var(--color-primary);
   box-shadow: 0 0 0 3px rgba(47, 111, 228, 0.12);
   background: #ffffff;
 }
@@ -647,9 +647,9 @@ onBeforeUnmount(() => {
   height: 42px;
   padding: 0;
   overflow: hidden;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 10px;
-  background: #f7f9fc;
+  background: var(--color-surface-sub);
   cursor: pointer;
 }
 .captcha-img img {
@@ -672,8 +672,8 @@ onBeforeUnmount(() => {
   padding: 0 10px;
   border: 1px solid #c9d9f7;
   border-radius: 10px;
-  background: #eef4ff;
-  color: #1c4fb8;
+  background: var(--brand-50);
+  color: var(--brand-700);
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
@@ -690,7 +690,7 @@ onBeforeUnmount(() => {
   color: #7c8698;
 }
 .remember input {
-  accent-color: #2f6fe4;
+  accent-color: var(--color-primary);
 }
 .attempts {
   margin-left: auto;
@@ -748,13 +748,13 @@ onBeforeUnmount(() => {
 .modal h3 {
   margin: 0;
   font-size: 18px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .modal-desc {
   margin: 0;
   font-size: 12px;
   line-height: 1.7;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .modal-actions {
   display: flex;
@@ -769,13 +769,13 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .modal-actions .ghost {
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   background: #ffffff;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 .modal-actions .primary {
   border: none;
-  background: linear-gradient(135deg, #2f6fe4, #1c4fb8);
+  background: linear-gradient(135deg, var(--color-primary), var(--brand-700));
   color: #ffffff;
 }
 .modal-actions button:disabled {
@@ -794,7 +794,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
   letter-spacing: 2px;
   color: #ffffff;
-  background: linear-gradient(135deg, #2f6fe4, #1c4fb8);
+  background: linear-gradient(135deg, var(--color-primary), var(--brand-700));
   cursor: pointer;
   transition: opacity 0.15s, transform 0.15s;
 }
@@ -825,7 +825,7 @@ onBeforeUnmount(() => {
   color: #8a94a6;
 }
 .tip a {
-  color: #2f6fe4;
+  color: var(--color-primary);
   text-decoration: none;
 }
 @media (max-width: 820px) {

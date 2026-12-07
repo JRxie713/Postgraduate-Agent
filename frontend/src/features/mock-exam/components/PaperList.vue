@@ -155,10 +155,10 @@ onMounted(loadPapers)
 .empty {
   padding: 20px;
   background: #ffffff;
-  border: 1px dashed #dde4ee;
+  border: 1px dashed var(--color-line-strong);
   border-radius: 12px;
   font-size: 13px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .toolbar {
   display: grid;
@@ -180,11 +180,11 @@ onMounted(loadPapers)
 .search:focus,
 .filter:focus {
   outline: 2px solid #c9dcff;
-  border-color: #2f6fe4;
+  border-color: var(--color-primary);
 }
 .result-count {
   margin: 0 0 14px;
-  color: #7a869a;
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 .cards {
@@ -198,7 +198,7 @@ onMounted(loadPapers)
   gap: 8px;
   padding: 16px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 14px;
   box-shadow: 0 8px 24px rgba(28, 63, 122, 0.04);
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
@@ -216,13 +216,13 @@ onMounted(loadPapers)
 .subject {
   padding: 2px 8px;
   border-radius: 999px;
-  background: #e8f0ff;
-  color: #1c4fb8;
+  background: var(--brand-50);
+  color: var(--brand-700);
   font-size: 11px;
 }
 .total {
   font-size: 12px;
-  color: #2f6fe4;
+  color: var(--color-primary);
   font-weight: 600;
 }
 h2 {
@@ -234,21 +234,21 @@ h2 {
   margin: 0;
   font-size: 12px;
   line-height: 1.55;
-  color: #7a869a;
+  color: var(--color-text-muted);
   min-height: 38px;
 }
 .meta {
   display: flex;
   gap: 14px;
   font-size: 11px;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 .start {
   margin-top: 4px;
   padding: 9px 12px;
   border: none;
   border-radius: 9px;
-  background: #2f6fe4;
+  background: var(--color-primary);
   color: #ffffff;
   font-size: 13px;
   cursor: pointer;
@@ -274,21 +274,21 @@ h2 {
   min-width: 36px;
   height: 36px;
   padding: 0 10px;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 9px;
   background: #ffffff;
-  color: #46526b;
+  color: var(--color-text-body);
   font-size: 13px;
   cursor: pointer;
 }
 .page-control:hover:not(:disabled),
 .page-number:hover:not(.active) {
-  border-color: #8bb3ff;
-  color: #1c4fb8;
+  border-color: var(--color-primary-line);
+  color: var(--brand-700);
 }
 .page-number.active {
-  border-color: #2f6fe4;
-  background: #2f6fe4;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
   color: #ffffff;
   font-weight: 600;
 }
@@ -298,7 +298,7 @@ h2 {
 }
 .page-gap {
   min-width: 20px;
-  color: #97a1b5;
+  color: var(--color-text-faint);
   text-align: center;
 }
 @media (max-width: 900px) {

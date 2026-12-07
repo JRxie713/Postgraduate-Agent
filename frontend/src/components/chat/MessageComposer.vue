@@ -86,11 +86,11 @@ function pickFile(event) {
 }
 .tool:hover {
   border-color: #c9d8f2;
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .uploading {
   font-size: 11.5px;
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .input {
   grid-column: 1 / 2;
@@ -119,7 +119,7 @@ function pickFile(event) {
   height: 60px;
   border: 0;
   border-radius: 10px;
-  background: linear-gradient(135deg, #2f6fe4, #4a8cf5);
+  background: linear-gradient(135deg, var(--color-primary), #4a8cf5);
   color: #fff;
   font-size: 13px;
   font-weight: 600;

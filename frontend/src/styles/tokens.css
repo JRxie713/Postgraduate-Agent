@@ -1,0 +1,91 @@
+/* =========================================================
+   设计 token · Modern SaaS Dashboard
+   参考 Linear / Notion：低饱和蓝紫主色、浅灰白底、克制的阴影
+   全站颜色、字号、间距、圆角只从这里取值
+   ========================================================= */
+:root {
+  /* ---- 品牌色阶（低饱和蓝紫 #4F46E5） ---- */
+  --brand-50: #eef2ff;
+  --brand-100: #e0e7ff;
+  --brand-200: #c7d2fe;
+  --brand-300: #a5b4fc;
+  --brand-500: #4f46e5;
+  --brand-600: #4338ca;
+  --brand-700: #3730a3;
+
+  /* ---- 语义色：主色只保留一个 ---- */
+  --color-primary: var(--brand-500);
+  --color-primary-hover: var(--brand-600);
+  --color-primary-soft: var(--brand-50);
+  --color-primary-line: var(--brand-200);
+
+  --color-success: #059669;
+  --color-success-soft: #ecfdf5;
+  --color-warning: #d97706;
+  --color-warning-soft: #fffbeb;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fef2f2;
+
+  /* ---- 背景与表面 ---- */
+  --color-bg: #f6f8fc;
+  --color-surface: #ffffff;
+  --color-surface-sub: #f8fafc;
+  --color-surface-hover: #f4f6fb;
+  --color-overlay: rgba(17, 24, 39, 0.42);
+
+  /* ---- 描边 ---- */
+  --color-line: #e8eaf3;
+  --color-line-strong: #d9dcea;
+
+  /* ---- 文字：正文用深色，辅助用中灰（对比度 ≥4.5:1） ---- */
+  --color-text: #111827;
+  --color-text-body: #374151;
+  --color-text-muted: #6b7280;
+  --color-text-faint: #9ca3af;
+
+  /* ---- 字号阶梯 ---- */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 30px;
+
+  /* ---- 间距：4 的倍数，主用 8 的倍数 ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+
+  /* ---- 圆角 ---- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* ---- 阴影：轻、少、分层 ---- */
+  --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.06), 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-md: 0 4px 16px rgba(17, 24, 39, 0.06);
+  --shadow-lg: 0 12px 32px rgba(17, 24, 39, 0.1);
+  --shadow-xl: 0 24px 56px rgba(17, 24, 39, 0.16);
+
+  /* ---- 焦点环 / 动画曲线 ---- */
+  --ring: 0 0 0 3px rgba(79, 70, 229, 0.18);
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur: 180ms;
+
+  /* ---- 布局尺寸 ---- */
+  --sidebar-w: 232px;
+  --sidebar-w-collapsed: 68px;
+  --topbar-h: 60px;
+  --hit-min: 40px;
+}
