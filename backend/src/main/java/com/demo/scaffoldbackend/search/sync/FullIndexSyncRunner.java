@@ -2,6 +2,7 @@ package com.demo.scaffoldbackend.search.sync;
 
 import com.demo.scaffoldbackend.search.config.SearchIndexInitializer;
 import com.demo.scaffoldbackend.search.document.SearchDocument;
+import com.demo.scaffoldbackend.search.service.EmbeddingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,6 +37,7 @@ public class FullIndexSyncRunner implements CommandLineRunner {
     private final ElasticsearchOperations esOps;
     private final SearchIndexInitializer indexInitializer;
     private final SearchDocumentConverter converter;
+    private final EmbeddingService embeddingService;
     private final JdbcTemplate jdbcTemplate;
 
     @Value("${search.full-sync-on-startup:true}")
@@ -47,10 +49,12 @@ public class FullIndexSyncRunner implements CommandLineRunner {
     public FullIndexSyncRunner(ElasticsearchOperations esOps,
                                SearchIndexInitializer indexInitializer,
                                SearchDocumentConverter converter,
+                               EmbeddingService embeddingService,
                                DataSource dataSource) {
         this.esOps = esOps;
         this.indexInitializer = indexInitializer;
         this.converter = converter;
+        this.embeddingService = embeddingService;
         this.jdbcTemplate = new JdbcTemplate(dataSource);
     }
 
@@ -102,6 +106,8 @@ public class FullIndexSyncRunner implements CommandLineRunner {
                 }
             }
             if (!docs.isEmpty()) {
+                // 批量计算语义向量（Embedding 未开启 / 失败时为 null，不影响落库）
+                embeddingService.fillVectors(docs);
                 esOps.save(docs);
             }
             log.info("[SEARCH] 表 {} -> ES 同步 {} 条", table, docs.size());

@@ -255,6 +255,13 @@
                 </exclusion>
             </exclusions>
         </dependency>
+
+        <!-- 拼音转换：错别字 / 同音词容错检索（不依赖 ES pinyin 插件，纯 Java 库） -->
+        <dependency>
+            <groupId>com.belerweb</groupId>
+            <artifactId>pinyin4j</artifactId>
+            <version>2.5.1</version>
+        </dependency>
     </dependencies>
 
     <build>
