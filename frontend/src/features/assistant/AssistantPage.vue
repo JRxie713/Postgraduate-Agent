@@ -24,6 +24,7 @@ const draftKey = computed(() => `${preference.value.mode}:${currentId.value || '
 function result(res) { if (res?.code === 200) return res.data; error.value = res?.message || '请求失败'; return null }
 async function loadSessions() { const data = result(await api.listSessions()); if (data) { sessions.value = data; if (!currentId.value && data[0]) await select(data[0].id) } }
 async function select(id) { currentId.value = id; const data = result(await api.listMessages(id)); if (data) messages.value = data }
+// 第一次提问前，先创建聊天会话
 async function newSession() { const data = result(await api.createSession()); if (data) { sessions.value.unshift(data); await select(data.id) } }
 async function renameSession(id, title) {
   const data = result(await api.renameSession(id, title))
@@ -34,11 +35,12 @@ async function renameSession(id, title) {
 }
 async function remove(id) { if (!window.confirm('删除此会话及其消息？')) return; if (result(await api.deleteSession(id)) !== null) { sessions.value = sessions.value.filter(s => s.id !== id); if (currentId.value === id) { currentId.value = null; messages.value = []; if (sessions.value[0]) await select(sessions.value[0].id) } } }
 async function send(content) {
-  if (loading.value) return
+  if (loading.value) return // AI 回复中时不重复发送
   if (!currentId.value) await newSession()
   if (!currentId.value) return
   const sessionId = currentId.value
   const key = Date.now()
+  // 先显示用户消息和空的 AI 气泡
   const pendingUser = { id: `pending-user-${key}`, sessionId, role: 'USER', content, pending: false }
   const pendingAssistant = { id: `pending-ai-${key}`, sessionId, role: 'ASSISTANT', content: '', pending: true }
   messages.value.push(pendingUser, pendingAssistant)
@@ -51,6 +53,7 @@ async function send(content) {
     streamController?.abort()
   }, 100_000)
   try {
+    // 请求后端，并接收 AI 逐段返回的文字
     const data = await api.streamMessage(sessionId, content, {
       signal: streamController.signal,
       onDelta: (delta) => {
@@ -58,7 +61,7 @@ async function send(content) {
         if (deltaFrame !== null) return
         deltaFrame = window.requestAnimationFrame(() => {
           const item = messages.value.find((entry) => entry.id === pendingAssistant.id)
-          if (item && deltaBuffer) item.content += deltaBuffer
+          if (item && deltaBuffer) item.content += deltaBuffer // 追加到 AI 气泡
           deltaBuffer = ''
           deltaFrame = null
         })
@@ -67,6 +70,7 @@ async function send(content) {
     clearDeltaFrame()
     const userIndex = messages.value.findIndex((item) => item.id === pendingUser.id)
     const assistantIndex = messages.value.findIndex((item) => item.id === pendingAssistant.id)
+    // 用数据库保存后的正式消息替换临时消息
     if (userIndex >= 0) messages.value.splice(userIndex, 1, data.userMessage)
     if (assistantIndex >= 0) messages.value.splice(assistantIndex, 1, data.assistantMessage)
     lastProvider.value = data.aiProvider || ''
@@ -122,4 +126,45 @@ onUnmounted(stopGeneration)
 </template>
 <style scoped>
 .assistant-page{--accent:#496fe4;color:#30405d}.assistant-page.GENTLE{--accent:#d77caa}.assistant-page.STRICT{--accent:#df7237}.assistant-page header{display:flex;align-items:center;gap:15px;margin-bottom:14px}.assistant-page h2{margin:0;font-size:20px}.assistant-page header p{margin:5px 0;color:#78859b;font-size:13px}.provider{display:inline-block;padding:2px 7px;border-radius:999px;background:#eaf5ee;color:#237a45;font-size:10px}.layout{display:grid;grid-template-columns:205px minmax(0,1fr) 185px;height:clamp(520px,calc(100vh - 360px),680px);min-height:0;margin-top:12px;border:1px solid #e2e9f4;border-radius:14px;overflow:hidden;background:#fff}.layout main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}.layout :deep(aside),.side{min-height:0;overflow-y:auto}.side{padding:12px;border-left:1px solid #e7edf6;background:#fbfcff}.side small{display:block;margin-top:14px;line-height:1.5;color:#8691a6}.empty{flex:1;display:grid;place-items:center;background:#f8faff;color:#8793a8}.error{display:flex;align-items:center;gap:10px;margin:8px 0;color:#c43b4e;font-size:13px}.error button{padding:4px 9px;border:1px solid #e5a5ae;border-radius:6px;background:#fff;color:#b52e42;cursor:pointer}@media(max-width:800px){.layout{grid-template-columns:180px minmax(0,1fr);height:560px}.side{display:none}.assistant-page header{align-items:flex-start}}
+</style>
+<style scoped>
+.assistant-page { color: var(--color-text); }
+.assistant-page header { gap: 20px; margin-bottom: 20px; padding: 20px 24px; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.assistant-page h2 { font-size: var(--text-xl); }
+.assistant-page header p { color: var(--color-text-muted); font-size: var(--text-base); }
+.assistant-page :deep(.avatar) { width: 76px; color: var(--color-text); }
+.assistant-page :deep(.face) { width: 54px; height: 54px; font-size: 21px; background: var(--color-primary); box-shadow: none; }
+.assistant-page :deep(.avatar strong) { margin-top: 5px; font-size: 13px; }
+.assistant-page :deep(.avatar span) { color: var(--color-text-muted); font-size: 11px; }
+.assistant-page :deep(.modes) { gap: 8px; }
+.assistant-page :deep(.modes button) { min-height: 56px; border-color: var(--color-line); background: var(--color-surface); color: var(--color-text-muted); }
+.assistant-page :deep(.modes button.active) { border-color: var(--color-primary-line); background: var(--color-primary-soft); color: var(--color-primary); }
+.layout { margin-top: 16px; border-color: var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.layout :deep(aside), .side { background: var(--color-surface); border-color: var(--color-line); }
+.layout :deep(.new), .layout :deep(form button:not(.stop)) { background: var(--color-primary); }
+.layout :deep(.session.active) { background: var(--color-primary-soft); color: var(--color-primary); }
+.layout :deep(.search), .layout :deep(textarea) { border-color: var(--color-line-strong); }
+.layout :deep(.search:focus), .layout :deep(textarea:focus) { outline: none; border-color: var(--color-primary); box-shadow: var(--ring); }
+.layout :deep(.messages), .empty { background: var(--color-surface-sub); }
+.layout :deep(.user .bubble) { background: var(--color-primary); }
+.layout :deep(.card) { background: var(--color-primary-soft); color: var(--brand-700); }
+.layout :deep(.quick-prompts button) { border-color: var(--color-primary-line); background: var(--color-surface); color: var(--color-primary); }
+@media (max-width: 600px) { .assistant-page header { padding: 16px; } .layout { grid-template-columns: 135px minmax(0, 1fr); } }
+.assistant-page { height: calc(100dvh - var(--topbar-h) - 56px); min-height: 0; display: flex; flex-direction: column; }
+.assistant-page header { flex: none; padding: 10px 18px; margin-bottom: 10px; gap: 14px; }
+.assistant-page h2 { font-size: 18px; }
+.assistant-page header p { margin: 4px 0 0; font-size: 13px; }
+.assistant-page :deep(.avatar) { width: 54px; }
+.assistant-page :deep(.face) { width: 40px; height: 40px; font-size: 16px; }
+.assistant-page :deep(.avatar strong) { font-size: 12px; line-height: 1.2; }
+.assistant-page :deep(.avatar span) { font-size: 10px; line-height: 1.2; }
+.assistant-page :deep(.modes) { flex: none; }
+.assistant-page :deep(.modes button) { min-height: 46px; padding: 5px; font-size: 13px; }
+.layout { flex: 1 1 0; height: auto; min-height: 0; margin-top: 10px; }
+.layout :deep(.bubble) { font-size: 13px; line-height: 1.55; }
+.layout :deep(.messages) { padding: 14px; }
+.layout :deep(.card span) { font-size: 14px; }
+.layout :deep(.card p) { font-size: 12px; }
+.layout :deep(form) { flex: none; }
+@media (max-height: 500px) { .assistant-page { height: auto; min-height: 440px; } .layout { min-height: 300px; } }
 </style>

@@ -4,7 +4,7 @@
       <div class="sa-card-head">
         <div>
           <h3>院校关注</h3>
-          <p class="sa-hint">点击院校名称查看院校简历并记录浏览；关注人数与今日浏览 / 关注明细会同步更新。</p>
+          <p class="sa-hint">查看院校档案，关注感兴趣的院校，随时了解最新动态。</p>
         </div>
         <button class="sa-btn" :disabled="loading" @click="load">刷新</button>
       </div>
@@ -13,7 +13,7 @@
       <p v-else-if="error" class="sa-error">{{ error }}</p>
 
       <div v-if="userId" class="focus-grid">
-        <article v-for="card in cards" :key="card.schoolId" class="focus-card">
+        <article v-for="card in cards" :key="card.schoolId" class="focus-card" :class="{ 'is-followed': card.followed }">
           <button type="button" class="focus-name" @click="openSchool(card)">
             {{ card.schoolName }}
           </button>
@@ -775,4 +775,23 @@ function closeDetail() {
     grid-template-columns: 1fr;
   }
 }
+.sa-card-head { align-items: center; margin-bottom: 20px; }
+.sa-card-head h3, .focus-tracks h3 { font-size: 18px; color: var(--color-text); }
+.sa-hint { margin-top: 7px; font-size: 13px; color: var(--color-text-muted); }
+.sa-btn { height: 36px; background: var(--color-surface); border-color: var(--color-line-strong); color: var(--color-text-body); }
+.sa-btn:hover:not(:disabled) { border-color: var(--color-primary-line); color: var(--color-primary); }
+.focus-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; }
+.focus-card { min-width: 0; padding: 16px; gap: 10px; background: var(--color-surface); border-radius: var(--radius-md); transition: border-color var(--dur), box-shadow var(--dur), transform var(--dur); }
+.focus-card:hover { border-color: var(--color-primary-line); box-shadow: var(--shadow-sm); transform: translateY(-2px); }
+.focus-card.is-followed { border-color: var(--color-primary-line); background: var(--color-primary-soft); }
+.focus-name { min-height: 22px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.focus-name:hover { color: var(--color-primary); }
+.focus-meta { flex: 1; color: var(--color-text-muted); line-height: 1.5; }
+.focus-actions { padding-top: 10px; border-top: 1px solid var(--color-line); }
+.focus-actions button { min-width: 70px; font-weight: 600; }
+.focus-actions button.follow { background: var(--color-primary-soft); border-color: var(--color-primary-line); color: var(--color-primary); }
+.focus-actions button.follow:hover:not(:disabled) { background: var(--color-primary); color: white; }
+.focus-actions button.unfollow { background: var(--color-surface); border-color: var(--color-line-strong); color: var(--color-text-muted); }
+.focus-list li { padding: 10px 0; border-color: var(--color-line); }
+.focus-list em { color: var(--color-primary); }
 </style>

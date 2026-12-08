@@ -4,7 +4,7 @@
       <div class="sa-card-head">
         <div>
           <h3>院校横向对比</h3>
-          <p class="sa-hint">最多选择 6 所院校；风险标签与今日热度来自第 5 组埋点流式计算。</p>
+          <p class="sa-hint">选择感兴趣的院校，比较招生信息、复试分数线与院校热度。</p>
         </div>
         <span class="sa-stamp">已选 {{ selected.length }} / 6</span>
       </div>
@@ -24,11 +24,10 @@
       <p v-if="error" class="sa-error">{{ error }}</p>
 
       <div class="sa-picker">
-        <label v-for="option in filteredOptions" :key="`${option.school}-${option.major}`" class="sa-pick">
+        <label v-for="option in filteredOptions" :key="`${option.school}-${option.major}`" class="sa-pick" :class="{ selected: selected.includes(option.school) }">
           <input type="checkbox" :value="option.school" :checked="selected.includes(option.school)"
                  @change="toggle(option.school)" />
-          <span>{{ option.school }}</span>
-          <em>{{ option.schoolLevel }} · {{ option.region }} · {{ option.major }}</em>
+          <span class="sa-pick-info"><strong>{{ option.school }}</strong><em>{{ option.schoolLevel }} · {{ option.region }} · {{ option.major }}</em></span>
         </label>
         <p v-if="!filteredOptions.length" class="sa-empty">没有匹配的院校</p>
       </div>
@@ -351,4 +350,20 @@ function barWidth(scoreLine) {
   height: 100%;
   background: #2563eb;
 }
+.sa-card-head { align-items: center; margin-bottom: 20px; }
+.sa-card-head h3, .sa-card > h3 { font-size: 18px; color: var(--color-text); }
+.sa-hint { margin-top: 7px; font-size: 13px; color: var(--color-text-muted); }
+.sa-stamp { flex: none; padding: 6px 10px; border-radius: var(--radius-pill); background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+.sa-filters { gap: 10px; margin-bottom: 18px; }
+.sa-filters input, .sa-filters select, .sa-btn { height: 40px; border-color: var(--color-line-strong); }
+.sa-filters input { flex: 1 1 200px; }
+.sa-filters select { flex: 1 1 200px; }
+.sa-picker { grid-template-columns: repeat(auto-fill, minmax(min(100%, 225px), 1fr)); gap: 10px; max-height: 460px; padding: 16px 2px 2px; border-top: 1px solid var(--color-line); }
+.sa-pick { min-width: 0; padding: 12px; gap: 10px; align-items: flex-start; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface-sub); transition: border-color var(--dur), background var(--dur); }
+.sa-pick:hover { border-color: var(--color-primary-line); background: var(--color-surface); }
+.sa-pick.selected { border-color: var(--color-primary-line); background: var(--color-primary-soft); }
+.sa-pick input { flex: none; margin: 3px 0 0; accent-color: var(--color-primary); }
+.sa-pick-info { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.sa-pick-info strong { font-size: 13px; line-height: 1.4; color: var(--color-text); }
+.sa-pick em { font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; color: var(--color-text-muted); }
 </style>

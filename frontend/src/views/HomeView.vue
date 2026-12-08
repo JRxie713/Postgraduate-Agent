@@ -41,6 +41,8 @@ const emit = defineEmits(['logout'])
 const tab = ref('plan')
 const user = ref(null)
 const message = ref('')
+const planSuccessMessage = ref('')
+const checkinMessage = ref('')
 
 // 面包屑：当前模块标题，告诉用户自己在哪里（导航原则）
 const TAB_TITLES = {
@@ -91,7 +93,7 @@ const planStats = computed(() => {
     done += Number(plan.taskDone || 0)
   }
   return {
-    planCount: plans.value.length,
+    planCount: plans.value.filter(plan => plan.planStatus !== 'COMPLETED').length,
     taskTotal: total,
     taskDone: done,
     rate: total ? Math.round((done / total) * 100) : 0
@@ -142,6 +144,9 @@ function shiftMonth(step) {
 
 // ===== 学习计划 =====
 const plans = ref([])
+const planFilter = ref('all')
+const filteredPlans = computed(() => plans.value.filter(plan => planFilter.value === 'all' || (planFilter.value === 'completed' ? plan.planStatus === 'COMPLETED' : plan.planStatus !== 'COMPLETED')))
+const todayTasks = computed(() => plans.value.flatMap(plan => (plan.tasks || []).filter(task => task.taskStatus !== 'DONE' && String(task.dueDate || '').slice(0, 10) === todayKey)))
 const planLoading = ref(false)
 const newPlan = ref({ planCycle: '本周', startDate: '', endDate: '' })
 const taskDrafts = ref({})
@@ -282,7 +287,7 @@ async function submitPlan() {
       endDate: toDateTime(newPlan.value.endDate)
     })
     if (data.code === 200) {
-      message.value = '学习计划创建成功，可以开始添加任务了'
+      planSuccessMessage.value = '学习计划创建成功，可以开始添加任务了'
       planModalOpen.value = false
       await loadPlans()
     } else {
@@ -398,10 +403,10 @@ async function submitCheckin() {
   if (checkinLoading.value) return
   // 登录态失效时 user 为 null，先拦住空指针，给出明确提示
   if (!user.value || user.value.id == null) {
-    message.value = '登录状态已失效，请重新登录后再打卡'
+    checkinMessage.value = '登录状态已失效，请重新登录后再打卡'
     return
   }
-  message.value = ''
+  checkinMessage.value = ''
   checkinLoading.value = true
   try {
     const minutes = Number(checkinForm.value.minutes)
@@ -411,10 +416,10 @@ async function submitCheckin() {
       subject: checkinForm.value.subject.trim()
     })
     if (data.code === 200) {
-      message.value = `打卡成功：今日 ${data.data.minutesToday} 分钟，已连续 ${data.data.streak} 天`
+      checkinMessage.value = `打卡成功：今日 ${data.data.minutesToday} 分钟，已连续 ${data.data.streak} 天`
       await Promise.all([loadCheckinOverview(), loadCheckinRanks()])
     } else {
-      message.value = data.message || '打卡失败'
+      checkinMessage.value = data.message || '打卡失败'
     }
   } finally {
     checkinLoading.value = false
@@ -828,6 +833,7 @@ onUnmounted(() => {
             <span class="nav-divider" aria-hidden="true"></span>
 
             <button :class="['nav-item', 'nav-item-sub', { active: tab === 'chat' }]" type="button" @click="tab = 'chat'">
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a7 7 0 0 1-7 7H8l-4 3v-5a7 7 0 1 1 16-5Z"/><path d="M8 11h8"/></svg></span>
               <span class="nav-title">
                 实时消息
                 <span v-if="chat.totalUnread" class="nav-badge">{{ chat.totalUnread > 99 ? '99+' : chat.totalUnread }}</span>
@@ -835,14 +841,17 @@ onUnmounted(() => {
               <span class="nav-desc">导师私聊 / 自习室</span>
             </button>
             <button :class="['nav-item', 'nav-item-sub', { active: tab === 'checkin' }]" type="button" @click="tab = 'checkin'">
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4"/></svg></span>
               <span class="nav-title">学习打卡</span>
               <span class="nav-desc">时长 / 连续天数 / 榜单</span>
             </button>
             <button :class="['nav-item', 'nav-item-sub', { active: tab === 'policy' }]" type="button" @click="tab = 'policy'">
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
               <span class="nav-title">政策资讯</span>
               <span class="nav-desc">招生 / 考试 / 院校</span>
             </button>
             <button :class="['nav-item', 'nav-item-sub', { active: tab === 'search' }]" type="button" @click="tab = 'search'">
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></span>
               <span class="nav-title">全文搜索</span>
               <span class="nav-desc">联想 / 高亮 / 纠错 / 语义</span>
             </button>
@@ -870,6 +879,7 @@ onUnmounted(() => {
               type="button"
               @click="tab = 'dashboard'"
             >
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 17v-5m5 5V7m5 10v-8"/></svg></span>
               <span class="nav-title">数据大屏</span>
               <span class="nav-desc">{{ isAdmin ? '平台实时指标' : '我的学习数据' }}</span>
             </button>
@@ -877,10 +887,6 @@ onUnmounted(() => {
         </nav>
 
         <div v-if="overview" class="side-stats">
-          <div>
-            <b>{{ overview.minutesToday ?? 0 }}</b>
-            <span>今日分钟</span>
-          </div>
           <div>
             <b>{{ overview.streak ?? 0 }}</b>
             <span>连续天数</span>
@@ -911,9 +917,9 @@ onUnmounted(() => {
 
         <!-- 学习计划 -->
         <section v-else-if="tab === 'plan' && !isAdmin" class="plan-page">
+          <p v-if="planSuccessMessage" class="message">{{ planSuccessMessage }}</p>
           <div class="page-head">
             <div class="page-head-main">
-              <p class="page-kicker">{{ todayText }} · {{ greeting }}</p>
               <h1>学习计划</h1>
               <p class="page-desc">把大目标拆成每天能勾掉的小任务，完成率会自动统计。</p>
             </div>
@@ -926,18 +932,6 @@ onUnmounted(() => {
           </div>
 
           <div class="stat-row">
-            <div class="stat-card">
-              <span class="stat-ico" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="8.5" />
-                  <path d="M12 7.5V12l3 1.8" />
-                </svg>
-              </span>
-              <div class="stat-body">
-                <p class="stat-label">今日学习</p>
-                <p class="stat-value">{{ overview?.minutesToday ?? 0 }}<em>分钟</em></p>
-              </div>
-            </div>
             <div class="stat-card">
               <span class="stat-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -962,6 +956,7 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="stat-card stat-card-rate">
+              <span class="stat-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12 2.3 2.3 4.7-4.7" /></svg></span>
               <div class="stat-body">
                 <p class="stat-label">任务完成率</p>
                 <p class="stat-value">{{ planStats.rate }}<em>%</em></p>
@@ -973,17 +968,11 @@ onUnmounted(() => {
 
           <div class="plan-layout">
             <div class="plan-main">
+              <div class="plan-section-head"><div><h2>我的学习计划</h2><p>管理计划与任务，追踪学习进度</p></div><div class="plan-filters" aria-label="筛选计划"><button v-for="item in [{ key: 'all', label: '全部' }, { key: 'active', label: '进行中' }, { key: 'completed', label: '已完成' }]" :key="item.key" type="button" :class="{ active: planFilter === item.key }" :aria-pressed="planFilter === item.key" @click="planFilter = item.key">{{ item.label }}</button></div></div>
               <StateBlock v-if="planLoading" type="loading" title="正在加载学习计划…" />
-              <StateBlock
-                v-else-if="plans.length === 0"
-                type="empty"
-                title="还没有学习计划"
-                text="创建第一个计划，把「本周」或「百日冲刺」拆成一条条能勾掉的小任务。"
-              >
-                <button class="btn btn-primary" type="button" @click="openPlanModal">新建学习计划</button>
-              </StateBlock>
+              <div v-else-if="filteredPlans.length === 0" class="plan-empty"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="11" width="30" height="28" rx="5"/><path d="M16 8v6M32 8v6M9 19h30M16 27l3 3 5-5M27 27h6M27 33h6"/></svg><strong>{{ plans.length ? '没有符合条件的计划' : '暂无学习计划' }}</strong><p>{{ plans.length ? '试试切换其他状态' : '将备考目标拆分为可执行的学习任务。' }}</p></div>
 
-              <article v-for="plan in plans" :key="plan.id" class="plan-card">
+              <article v-for="plan in filteredPlans" :key="plan.id" class="plan-card">
                 <header class="plan-head">
                   <div class="plan-head-main">
                     <h3>{{ plan.planCycle }}</h3>
@@ -1068,21 +1057,14 @@ onUnmounted(() => {
                 <p class="calendar-legend"><i class="calendar-dot"></i> 有任务截止</p>
               </div>
 
-              <div class="focus-card">
-                <p class="focus-title">下一步</p>
-                <p class="focus-text" v-if="planStats.taskTotal > planStats.taskDone">
-                  还有 {{ planStats.taskTotal - planStats.taskDone }} 项任务没勾掉，挑最近的一条先做。
-                </p>
-                <p class="focus-text" v-else-if="planStats.taskTotal > 0">全部任务已完成，可以新建下一个计划了。</p>
-                <p class="focus-text" v-else>先建一个计划，再加第一条任务。</p>
-                <button class="btn btn-soft btn-block" type="button" @click="openPlanModal">新建计划</button>
-              </div>
+              <div class="today-tasks"><div class="today-tasks-head"><strong>今日任务</strong><span>{{ todayTasks.length }} 项</span></div><ul v-if="todayTasks.length"><li v-for="task in todayTasks" :key="task.id"><span class="today-task-dot"></span><span>{{ task.taskName }}</span></li></ul><p v-else>今天暂无截止任务</p></div>
             </aside>
           </div>
         </section>
 
         <!-- 学习打卡（Redis + Kafka） -->
         <section v-else-if="tab === 'checkin'">
+          <p v-if="checkinMessage" class="message">{{ checkinMessage }}</p>
           <div class="panel-head">
             <h2>学习打卡</h2>
             <span class="hint">Redis 实时计数 · Kafka 异步累计历史时长</span>
@@ -3085,4 +3067,56 @@ onUnmounted(() => {
     display: none;
   }
 }
+/* 学习工作台：紧凑的信息层级 */
+.side { max-height: none; overflow: visible; }
+.side-head { padding-bottom: 12px; }
+.side-head .sub, .nav-desc, .plan-entry-desc { display: none; }
+.plan-entry { min-height: 38px; margin-bottom: 4px; background: transparent; }
+.plan-entry-ico, .plan-entry-title { color: var(--color-text-muted); }
+.plan-entry.active { background: var(--color-primary-soft); }
+.plan-entry.active .plan-entry-ico, .plan-entry.active .plan-entry-title { color: var(--color-primary); }
+.nav { gap: 4px; }
+.nav-item-core, .nav-item-sub { min-height: 38px; padding: 6px 10px; }
+.nav-item-sub { justify-content: flex-start; gap: 12px; }
+.nav-item-sub.active .nav-ico { color: var(--color-primary); }
+.nav-divider { margin: 6px 4px; }
+.side-stats { margin-top: 10px; padding-top: 8px; }
+.plan-page { --color-text: #1e293b; --color-text-muted: #64748b; }
+.plan-page .page-head { align-items: center; margin-bottom: 18px; }
+.plan-page .page-head h1 { font-size: 24px; }
+.plan-page .btn, .plan-page input, .plan-page select { border-radius: 8px; }
+.plan-page .stat-row { margin-bottom: 20px; }
+.plan-page .stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.side-stats { grid-template-columns: repeat(2, 1fr); }
+@media (max-width: 760px) { .plan-page .stat-row { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } }
+.plan-page .stat-card { padding: 12px 14px; min-height: 78px; box-shadow: var(--shadow-xs); }
+.plan-page .stat-card-rate { display: flex; }
+.plan-page .stat-card-rate .stat-body { flex: 1; }
+.plan-page .stat-card:nth-child(2) .stat-ico { color: #b7791f; background: #fff7e7; }
+.plan-page .stat-card:nth-child(3) .stat-ico { color: #0f766e; background: #eaf8f5; }
+.plan-page .stat-card:nth-child(4) .stat-ico { color: #7c3aed; background: #f3efff; }
+.plan-page .mini-progress { margin: 5px 0 3px; height: 4px; background: #eeecfa; }
+.plan-page .plan-layout { grid-template-columns: minmax(0, 1fr) 248px; gap: 16px; }
+.plan-section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.plan-section-head h2 { margin: 0; font-size: 16px; color: var(--color-text); }
+.plan-section-head p { margin: 4px 0 0; font-size: 12px; color: var(--color-text-muted); }
+.plan-filters { display: flex; gap: 3px; padding: 3px; background: #eef1f7; border-radius: 9px; }
+.plan-filters button { padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--color-text-muted); font-size: 12px; cursor: pointer; transition: background var(--dur), color var(--dur); }
+.plan-filters button.active { background: white; color: var(--color-primary); box-shadow: var(--shadow-xs); font-weight: 600; }
+.plan-empty { min-height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: white; border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-xs); text-align: center; }
+.plan-empty svg { width: 48px; height: 48px; margin-bottom: 12px; color: #a5b4fc; }
+.plan-empty strong { font-size: 14px; color: var(--color-text); }
+.plan-empty p { margin: 6px 0 0; font-size: 12px; color: var(--color-text-muted); }
+.plan-page .tasks li.done { order: 1; opacity: .68; border-style: solid; }
+.plan-page .calendar-card, .today-tasks { padding: 16px; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: white; box-shadow: var(--shadow-xs); }
+.plan-page .calendar-cell.today { color: white; background: var(--color-primary); }
+.plan-page .calendar-cell.today .calendar-dot { background: white; }
+.today-tasks-head { display: flex; align-items: center; justify-content: space-between; color: var(--color-text); font-size: 13px; }
+.today-tasks-head span { color: var(--color-text-muted); font-size: 11px; }
+.today-tasks p { margin: 14px 0 2px; color: var(--color-text-muted); font-size: 12px; }
+.today-tasks ul { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--color-text); }
+.today-tasks li { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.today-task-dot { width: 6px; height: 6px; flex: none; margin-top: 5px; border-radius: 50%; background: var(--color-primary); }
+@media (max-width: 1080px) { .plan-page .plan-layout { grid-template-columns: minmax(0, 1fr); } .plan-page .plan-aside { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .plan-page .plan-aside { grid-template-columns: 1fr; } .plan-section-head { align-items: flex-start; } }
 </style>

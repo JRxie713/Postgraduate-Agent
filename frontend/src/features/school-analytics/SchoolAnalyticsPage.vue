@@ -134,4 +134,18 @@ function onCompare(school) {
 .sa-body {
   display: block;
 }
+.sa-page { padding: 0; background: transparent; color: var(--color-text); }
+.sa-page-head { margin-bottom: 24px; }
+.sa-page-head h2 { margin-bottom: 8px; font-size: var(--text-2xl); color: var(--color-text); }
+.sa-page-head p { font-size: var(--text-base); color: var(--color-text-muted); }
+.sa-tabs { gap: 6px; padding: 5px; margin-bottom: 20px; width: fit-content; max-width: 100%; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-xs); }
+.sa-tab { height: 38px; border: 0; border-radius: var(--radius-md); color: var(--color-text-muted); font-weight: 500; }
+.sa-tab:hover { background: var(--color-surface-hover); color: var(--color-text); }
+.sa-tab.active { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+.sa-page :deep(.sa-card) { border-color: var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 24px; }
+.sa-page :deep(.sa-card h3) { color: var(--color-text); }
+.sa-page :deep(.sa-btn-primary) { background: var(--color-primary); border-color: var(--color-primary); color: white; }
+.sa-page :deep(.sa-btn-primary:hover) { background: var(--color-primary-hover); }
+.sa-page :deep(input:focus), .sa-page :deep(select:focus) { outline: none; border-color: var(--color-primary); box-shadow: var(--ring); }
+@media (max-width: 600px) { .sa-page-head { flex-wrap: wrap; } .sa-tabs { width: 100%; } .sa-page :deep(.sa-card) { padding: 16px; } }
 </style>
