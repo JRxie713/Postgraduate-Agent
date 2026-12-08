@@ -1,4 +1,3 @@
 package com.demo.scaffoldbackend.assistant.ai;
 
-public record AssistantAiResponse(String content, String provider) {
-}
+public record AssistantAiResponse(String content, String provider) {}
