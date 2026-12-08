@@ -10,6 +10,7 @@ import {
   getInterviewSession,
   heartbeatInterview,
   interviewReminders,
+  interviewReportReminders,
   listEnglishReviews,
   listInterviewSessions,
   listInterviewTurns,
@@ -56,6 +57,12 @@ const reportReady = ref(false)
 const history = ref([])
 const englishHistory = ref([])
 const historyLoading = ref(false)
+
+// 未读面试报告：Quartz 按 cron 扫描后写入 Redis，前端每 15 秒轮询一次结果
+const unreadReports = ref([])
+const unreadOpen = ref(false)
+const dismissedUnreadIds = new Set()
+let unreadTimer = null
 
 const englishText = ref('')
 const englishResult = ref(null)
@@ -162,6 +169,8 @@ async function checkCurrentSession() {
 
 onMounted(() => {
   loadInterviewConfig()
+  pollUnreadReports()
+  unreadTimer = setInterval(pollUnreadReports, 15000)
   pollReminders()
   reminderTimer = setInterval(pollReminders, 15000)
 })
@@ -169,6 +178,7 @@ onMounted(() => {
 onUnmounted(() => {
   stopCountdown()
   if (reminderTimer) clearInterval(reminderTimer)
+  if (unreadTimer) clearInterval(unreadTimer)
 })
 
 async function resumeReminder(item) {
@@ -488,6 +498,35 @@ async function loadHistory() {
   }
 }
 
+// 轮询 Quartz 扫描结果：只展示尚未被用户"稍后"掉的未读报告
+async function pollUnreadReports() {
+  if (!props.user || props.user.id == null) return
+  try {
+    const data = await interviewReportReminders(props.user.id)
+    if (data.code !== 200) return
+    const list = (data.data || []).filter((item) => !dismissedUnreadIds.has(item.id))
+    if (!list.length) {
+      unreadReports.value = []
+      unreadOpen.value = false
+      return
+    }
+    unreadReports.value = list
+    unreadOpen.value = true
+  } catch (e) {
+    // 提醒失败不影响面试主流程
+  }
+}
+
+function closeUnread() {
+  unreadReports.value.forEach((item) => dismissedUnreadIds.add(item.id))
+  unreadOpen.value = false
+}
+
+function goUnread() {
+  closeUnread()
+  switchSub('history')
+}
+
 // 点开一条自我介绍批改记录：回到批改页展示当时的评分与建议
 function openEnglishHistory(item) {
   englishResult.value = item
@@ -557,7 +596,6 @@ function switchSub(name) {
   <section class="interview">
     <div class="panel-head">
       <h2>复试 AI 训练</h2>
-      <span class="hint">题库出题 · 大模型点评 · 五维报告 · Quartz 定时提醒</span>
     </div>
 
     <div class="chips">
@@ -575,6 +613,24 @@ function switchSub(name) {
         <button class="reminder-btn" type="button" @click="resumeReminder(item)">继续作答</button>
         <button class="reminder-btn ghost" type="button" @click="giveUp(item.sessionId)">放弃</button>
       </p>
+    </div>
+
+    <!-- 未读面试报告弹窗：前端根据会话列表判断，不依赖定时任务 -->
+    <div v-if="unreadOpen && unreadReports.length" class="unread-mask" @click.self="closeUnread">
+      <div class="unread-dialog" role="dialog" aria-modal="true">
+        <h3>你有 {{ unreadReports.length }} 份面试报告未读</h3>
+        <p class="unread-sub">后台定时任务扫描到你有未读报告。</p>
+        <ul class="unread-list">
+          <li v-for="item in unreadReports" :key="item.id">
+            <span>{{ item.major }} · {{ typeText(item.trainingType) }}</span>
+            <em>{{ String(item.createTime || '').replace('T', ' ').slice(0, 16) }}</em>
+          </li>
+        </ul>
+        <div class="unread-actions">
+          <button class="ghost" type="button" @click="closeUnread">稍后</button>
+          <button class="primary" type="button" @click="goUnread">去查看</button>
+        </div>
+      </div>
     </div>
 
     <!-- ===== 模拟面试 ===== -->
@@ -917,19 +973,19 @@ function switchSub(name) {
 </template>
 
 <style scoped>
-.interview { display: grid; gap: 14px; }
+.interview { display: grid; gap: 14px; font-size: var(--text-base); }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; }
-.panel-head h2 { margin: 0; font-size: 18px; color: var(--color-text); }
+.panel-head h2 { margin: 0; font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.2px; color: var(--color-text); }
 .hint { font-size: 12px; color: var(--color-text-muted); }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip {
   padding: 6px 14px; border: 1px solid var(--color-line-strong); border-radius: 999px;
-  background: #ffffff; color: var(--color-text-body); font-size: 12px; cursor: pointer;
+  background: #ffffff; color: var(--color-text-body); font-size: var(--text-sm); cursor: pointer;
 }
 .chip.active { border-color: var(--color-primary); background: var(--brand-50); color: var(--brand-700); }
 .message {
   margin: 0; padding: 10px 12px; border-radius: 9px; background: #ffffff;
-  border: 1px solid var(--color-line); font-size: 13px; color: var(--color-text-body);
+  border: 1px solid var(--color-line); font-size: var(--text-base); color: var(--color-text-body);
 }
 .card { padding: 18px; background: #ffffff; border: 1px solid var(--color-line); border-radius: 14px; }
 .reminder {
@@ -937,19 +993,38 @@ function switchSub(name) {
   background: #fffaeb; border: 1px solid #fec84b;
 }
 .reminder-row { margin: 0; display: flex; align-items: center; gap: 12px; }
-.reminder-text { font-size: 13px; color: #b54708; line-height: 1.6; }
+.reminder-text { font-size: var(--text-base); color: #b54708; line-height: 1.6; }
 .reminder-btn {
   margin-left: auto; flex: none; padding: 6px 14px; border: none; border-radius: 8px;
   background: #dc6803; color: #fff; font-size: 12px; cursor: pointer;
 }
 .reminder-btn:hover { background: #b54708; }
 .reminder-btn.ghost { background: #fff; color: #b54708; border: 1px solid #fec84b; }
+.unread-mask {
+  position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, 0.38); padding: 20px;
+}
+.unread-dialog {
+  width: min(520px, 100%); background: #fff; border-radius: 16px; padding: 22px 24px;
+  border: 1px solid var(--color-line); box-shadow: 0 24px 60px rgba(16, 24, 40, 0.22);
+}
+.unread-dialog h3 { margin: 0 0 6px; font-size: var(--text-lg); color: var(--color-text); }
+.unread-sub { margin: 0 0 14px; font-size: var(--text-sm); color: var(--color-text-muted); }
+.unread-list { margin: 0 0 18px; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 220px; overflow: auto; }
+.unread-list li {
+  display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px;
+  background: var(--color-surface-sub); border-radius: 10px; font-size: var(--text-base); color: var(--color-text);
+}
+.unread-list em { font-style: normal; font-size: var(--text-xs); color: var(--color-text-muted); flex: none; }
+.unread-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.unread-actions .primary { margin-top: 0; }
+.unread-actions .ghost { padding: 8px 16px; }
 .setup-grid { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
 .setup-grid label { display: grid; gap: 6px; font-size: 12px; color: #6b7688; }
 .setup-grid label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-body); }
 .setup-grid select {
   padding: 8px 10px; border: 1px solid var(--color-line-strong); border-radius: 8px;
-  font-size: 13px; color: var(--color-text); background: #fff;
+  font-size: var(--text-base); color: var(--color-text); background: #fff;
 }
 .primary {
   margin-top: 16px; padding: 9px 18px; border: none; border-radius: 8px;
@@ -967,14 +1042,14 @@ function switchSub(name) {
 .review-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .review-title { font-size: 12px; color: var(--brand-700); }
 .review-nav { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-.review-q { margin: 0 0 10px; font-size: 14px; line-height: 1.7; color: var(--color-text); }
+.review-q { margin: 0 0 10px; font-size: var(--text-base); line-height: 1.7; color: var(--color-text); }
 .session-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .tag { padding: 2px 10px; border-radius: 999px; background: var(--brand-50); color: var(--brand-700); font-size: 12px; }
 .tag.danger { background: #fef3f2; color: #b42318; }
 .rounds { margin-left: auto; font-size: 12px; color: var(--color-text-muted); }
 .question { padding: 14px 16px; background: var(--color-surface-sub); border-radius: 12px; }
 .q-label { margin: 0 0 8px; font-size: 12px; color: var(--color-text-muted); }
-.q-text { margin: 0; font-size: 15px; line-height: 1.7; color: var(--color-text); }
+.q-text { margin: 0; font-size: var(--text-lg); line-height: 1.7; color: var(--color-text); }
 .badge { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; }
 .badge.ok { background: #ecfdf3; color: #067647; }
 .badge.warn { background: #fffaeb; color: #b54708; }
@@ -984,18 +1059,18 @@ function switchSub(name) {
 .background-field textarea {
   width: 100%; box-sizing: border-box; padding: 10px 12px;
   border: 1px solid var(--color-line-strong); border-radius: 10px;
-  font-size: 13px; line-height: 1.6; resize: vertical;
+  font-size: var(--text-base); line-height: 1.6; resize: vertical;
 }
 .answer {
   width: 100%; margin-top: 14px; padding: 12px 14px; box-sizing: border-box;
-  border: 1px solid var(--color-line-strong); border-radius: 10px; font-size: 13px; line-height: 1.7;
+  border: 1px solid var(--color-line-strong); border-radius: 10px; font-size: var(--text-base); line-height: 1.7;
   color: var(--color-text); resize: vertical; font-family: inherit;
 }
 .feedback { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--color-surface-sub); border-radius: 12px; }
 .fb-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--color-text-muted); }
-.fb-answer { margin: 8px 0 12px; font-size: 13px; color: var(--color-text-body); line-height: 1.7; white-space: pre-wrap; }
+.fb-answer { margin: 8px 0 12px; font-size: var(--text-base); color: var(--color-text-body); line-height: 1.7; white-space: pre-wrap; }
 .scores { display: flex; gap: 10px; flex-wrap: wrap; }
-.fb-total { margin: 0 0 10px; font-size: 13px; color: var(--color-text-body); }
+.fb-total { margin: 0 0 10px; font-size: var(--text-base); color: var(--color-text-body); }
 .fb-total strong { font-size: 18px; color: var(--color-primary); }
 .fb-total em { font-style: normal; font-size: 11px; color: #8a94a6; margin-left: 4px; }
 .score-item {
@@ -1005,7 +1080,7 @@ function switchSub(name) {
 .score-item span { font-size: 11px; color: #5a6b85; }
 .score-item strong { font-size: 16px; color: var(--color-primary); }
 .score-item em { font-style: normal; font-size: 10px; color: #8a94a6; }
-.fb-text { margin: 12px 0 0; font-size: 13px; line-height: 1.8; color: var(--color-text); white-space: pre-wrap; }
+.fb-text { margin: 12px 0 0; font-size: var(--text-base); line-height: 1.8; color: var(--color-text); white-space: pre-wrap; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .report-head { display: flex; justify-content: space-between; align-items: flex-start; }
 .report-head h3 { margin: 0 0 6px; font-size: 16px; color: var(--color-text); }
@@ -1022,12 +1097,12 @@ function switchSub(name) {
 .dim-value { font-size: 13px; color: var(--color-primary); text-align: right; }
 .summary {
   margin: 0 0 16px; padding: 14px 16px; border-radius: 12px;
-  background: var(--color-surface-sub); font-size: 13px; line-height: 1.8; color: var(--color-text);
+  background: var(--color-surface-sub); font-size: var(--text-base); line-height: 1.8; color: var(--color-text);
 }
 .report-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.report-cols h4 { margin: 0 0 8px; font-size: 13px; color: var(--color-text); }
+.report-cols h4 { margin: 0 0 8px; font-size: var(--text-base); color: var(--color-text); }
 .report-cols ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
-.report-cols li { font-size: 13px; line-height: 1.7; color: var(--color-text-body); word-break: break-word; }
+.report-cols li { font-size: var(--text-base); line-height: 1.7; color: var(--color-text-body); word-break: break-word; }
 .muted { color: var(--color-text-faint); }
 .countdown-hint { margin: 0 0 8px; font-size: 12px; color: #5a6b85; }
 .countdown-hint strong { margin-left: 4px; color: var(--color-primary); font-size: 14px; }
@@ -1045,7 +1120,7 @@ function switchSub(name) {
 .h-open {
   display: grid; grid-template-columns: 1.6fr 1.4fr 60px 130px; align-items: center; gap: 12px;
   padding: 6px 10px; background: none; border: none; text-align: left; cursor: pointer;
-  font-size: 13px; color: var(--color-text);
+  font-size: var(--text-base); color: var(--color-text);
 }
 .h-abandon {
   padding: 6px 12px; border: 1px solid #f2c7c3; border-radius: 8px; background: #fff;
@@ -1063,7 +1138,7 @@ function switchSub(name) {
 .block-label { display: block; margin-bottom: 8px; font-size: 12px; color: #6b7688; }
 .empty {
   margin: 0; padding: 18px; background: #fff; border: 1px dashed var(--color-line-strong);
-  border-radius: 12px; font-size: 13px; color: var(--color-text-muted);
+  border-radius: 12px; font-size: var(--text-base); color: var(--color-text-muted);
 }
 @media (max-width: 860px) {
   .report-cols { grid-template-columns: 1fr; }

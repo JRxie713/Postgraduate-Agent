@@ -19,6 +19,12 @@ import java.util.List;
  */
 public interface InterviewService {
 
+    /** Quartz 未读报告任务写入 Redis 的 Hash：field=userId，value=未读报告的 sessionId 列表 */
+    String UNREAD_REPORT_HASH = "interview:unread:reports";
+
+    /** Quartz 未读报告任务最近一次扫描时间 */
+    String UNREAD_REPORT_SCAN_KEY = "interview:unread:scanned-at";
+
     /** 开始一场模拟面试（生成会话 + 第一题） */
     InterviewSessionVO startSession(Integer userId, CreateInterviewSessionDTO dto);
 
@@ -30,6 +36,9 @@ public interface InterviewService {
 
     /** 查询某用户超时未作答的面试会话（前端轮询展示提醒） */
     List<InterviewReminderVO> listIdleReminders(Integer userId);
+
+    /** 查询某用户的未读报告提醒（由 Quartz 定时任务扫描后写入 Redis，前端轮询读取） */
+    List<InterviewSessionVO> listUnreadReportReminders(Integer userId);
 
     /** 放弃一场进行中的面试（不再提醒、不生成报告） */
     void abandonSession(Integer sessionId);

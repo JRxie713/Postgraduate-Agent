@@ -26,6 +26,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -76,6 +77,7 @@ public class InterviewServiceImpl implements InterviewService {
     private final InterviewQuestionBankMapper questionMapper;
     private final InterviewEnglishReviewMapper englishReviewMapper;
     private final AiChatClient aiChatClient;
+    private final StringRedisTemplate redis;
 
     /** 超时提醒阈值（分钟），与 Quartz 任务共用同一个配置项 */
     @org.springframework.beans.factory.annotation.Value("${interview.reminder.idle-minutes:5}")
@@ -179,6 +181,43 @@ public class InterviewServiceImpl implements InterviewService {
                     vo.setMessage("你有 1 场面试已闲置 " + idle + " 分钟未作答，继续完成可以拿到有效报告");
                     return vo;
                 }).collect(Collectors.toList());
+    }
+
+    @Override
+    public List<InterviewSessionVO> listUnreadReportReminders(Integer userId) {
+        if (userId == null) {
+            throw new BusinessException(400, "userId 不能为空");
+        }
+        Object raw = redis.opsForHash().get(UNREAD_REPORT_HASH, String.valueOf(userId));
+        if (raw == null || raw.toString().isBlank()) {
+            return new ArrayList<>();
+        }
+
+        List<Integer> ids = new ArrayList<>();
+        for (String part : raw.toString().split(",")) {
+            String text = part.trim();
+            if (text.isEmpty()) continue;
+            try {
+                ids.add(Integer.valueOf(text));
+            } catch (NumberFormatException ignored) {
+                // Redis 脏数据直接跳过，不影响其他报告
+            }
+        }
+        if (ids.isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        Map<Integer, InterviewSession> byId = sessionMapper.selectBatchIds(ids).stream()
+                .collect(Collectors.toMap(InterviewSession::getId, s -> s, (a, b) -> a));
+        List<InterviewSessionVO> result = new ArrayList<>();
+        for (Integer id : ids) {
+            InterviewSession session = byId.get(id);
+            if (session == null) continue;
+            InterviewSessionVO vo = toSessionVO(session);
+            vo.setReportRead(0);
+            result.add(vo);
+        }
+        return result;
     }
 
     @Override

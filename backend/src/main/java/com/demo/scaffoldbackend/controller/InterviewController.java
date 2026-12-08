@@ -68,6 +68,12 @@ public class InterviewController {
         return Result.success(interviewService.listIdleReminders(userId));
     }
 
+    /** 未读报告提醒（Quartz 按 interview.reminder.cron 扫描后写入 Redis，前端轮询读取） */
+    @GetMapping("/report-reminders")
+    public Result<List<InterviewSessionVO>> reportReminders(@RequestParam Integer userId) {
+        return Result.success(interviewService.listUnreadReportReminders(userId));
+    }
+
     /** 放弃一场进行中的面试 */
     @PostMapping("/sessions/{id}/abandon")
     public Result<Void> abandon(@PathVariable Integer id) {
