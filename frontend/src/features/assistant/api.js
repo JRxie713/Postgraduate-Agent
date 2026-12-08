@@ -12,6 +12,7 @@ export const getEncouragement = () => request(`/assistant/encouragement?t=${Date
 
 export async function streamMessage(id, content, { signal, onDelta } = {}) {
   const token = localStorage.getItem(TOKEN_KEY)
+  // 发送问题，保持连接以接收流式回答
   const response = await fetch(`/api/assistant/sessions/${id}/messages/stream`, {
     method: 'POST',
     headers: {
@@ -45,7 +46,7 @@ export async function streamMessage(id, content, { signal, onDelta } = {}) {
       }
       if (dataLines.length) {
         const data = JSON.parse(dataLines.join('\n'))
-        if (event === 'delta') onDelta?.(data.content || '')
+        if (event === 'delta') onDelta?.(data.content || '') // 收到一小段 AI 回答
         if (event === 'done') {
           completed = data
           reader.cancel().catch(() => {})

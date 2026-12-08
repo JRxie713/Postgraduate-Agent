@@ -30,7 +30,9 @@ export function track(userId, eventType, payload = {}, page = PAGE) {
   if (!userId) {
     return
   }
+  /*组合数据包*/
   const body = { ...base(userId, page), ...payload, eventType }
+  /*api*/
   reportEvent(body).catch(() => {})
 }
 

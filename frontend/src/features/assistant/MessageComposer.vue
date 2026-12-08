@@ -19,6 +19,7 @@ function submit() {
   const text = value.value.trim()
   if (text && !props.disabled) {
     try { localStorage.removeItem(storageKey()) } catch { /* ignore */ }
+    // 通知页面发送这条消息
     emit('send', text)
     value.value = ''
   }
