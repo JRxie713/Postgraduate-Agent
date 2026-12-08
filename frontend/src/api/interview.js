@@ -9,12 +9,16 @@ export const listInterviewSessions = (userId) =>
 
 export const getInterviewSession = (id) => request(`/interview/sessions/${id}`)
 
-// 作答配置：单题作答上限（与超时提醒共用 interview.reminder.idle-minutes）
+// 单场面试最长时长（与 Quartz 自动放弃共用 interview.reminder.max-session-minutes）
 export const getInterviewConfig = () => request('/interview/config')
 
 // 超时未作答提醒（与后端 Quartz 任务同一阈值）
 export const interviewReminders = (userId) =>
   request(`/interview/reminders?userId=${encodeURIComponent(userId)}`)
+
+// 未读报告提醒（Quartz 按 interview.reminder.cron 扫描后写入 Redis，前端轮询读取）
+export const interviewReportReminders = (userId) =>
+  request(`/interview/report-reminders?userId=${encodeURIComponent(userId)}`)
 
 export const getCurrentQuestion = (id) => request(`/interview/sessions/${id}/question`)
 
