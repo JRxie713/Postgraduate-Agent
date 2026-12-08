@@ -186,10 +186,10 @@ function scoreText(value) {
 .empty {
   padding: 20px;
   background: #ffffff;
-  border: 1px dashed #dde4ee;
+  border: 1px dashed var(--color-line-strong);
   border-radius: 12px;
   font-size: 13px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .hero {
   display: flex;
@@ -197,7 +197,7 @@ function scoreText(value) {
   gap: 24px;
   padding: 24px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 16px;
 }
 .hero-score {
@@ -205,7 +205,7 @@ function scoreText(value) {
   align-items: baseline;
   gap: 6px;
   min-width: 150px;
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .hero-score .num {
   font-size: 46px;
@@ -214,7 +214,7 @@ function scoreText(value) {
 }
 .hero-score .total {
   font-size: 13px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .hero-info {
   flex: 1;
@@ -222,18 +222,18 @@ function scoreText(value) {
 .hero-info h2 {
   margin: 0 0 6px;
   font-size: 19px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .hero-info p {
   margin: 0;
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .hero-info .summary {
   margin-top: 8px;
   font-size: 13px;
   line-height: 1.7;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 .hero-actions {
   display: flex;
@@ -242,10 +242,10 @@ function scoreText(value) {
 }
 .ghost {
   padding: 8px 16px;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 8px;
   background: #ffffff;
-  color: #46526b;
+  color: var(--color-text-body);
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
@@ -259,7 +259,7 @@ function scoreText(value) {
 .stat {
   padding: 16px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 12px;
   text-align: center;
 }
@@ -267,23 +267,23 @@ function scoreText(value) {
   margin: 0 0 6px;
   font-size: 24px;
   font-weight: 600;
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .stat-num em {
   font-style: normal;
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .stat-label {
   margin: 0;
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .accuracy {
   margin-top: 14px;
   padding: 16px 18px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 12px;
 }
 .accuracy-head {
@@ -291,26 +291,26 @@ function scoreText(value) {
   align-items: center;
   justify-content: space-between;
   font-size: 13px;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 .accuracy-head strong {
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .accuracy-bar {
   height: 8px;
   margin-top: 10px;
   border-radius: 999px;
-  background: #eef1f6;
+  background: var(--color-surface-sub);
   overflow: hidden;
 }
 .accuracy-bar div {
   height: 100%;
-  background: linear-gradient(90deg, #4c8bf5, #2f6fe4);
+  background: linear-gradient(90deg, var(--color-primary), var(--color-primary));
 }
 .section-title {
   margin: 22px 0 12px;
   font-size: 16px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .questions {
   display: grid;
@@ -319,7 +319,7 @@ function scoreText(value) {
 .question {
   padding: 18px 20px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 14px;
 }
 .question header {
@@ -334,7 +334,7 @@ function scoreText(value) {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: #2f6fe4;
+  background: var(--color-primary);
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
@@ -342,8 +342,8 @@ function scoreText(value) {
 .type {
   padding: 1px 9px;
   border-radius: 999px;
-  background: #e8f0ff;
-  color: #1c4fb8;
+  background: var(--brand-50);
+  color: var(--brand-700);
   font-size: 11px;
 }
 .result {
@@ -366,14 +366,14 @@ function scoreText(value) {
 .score {
   margin-left: auto;
   font-size: 13px;
-  color: #2f6fe4;
+  color: var(--color-primary);
   font-weight: 600;
 }
 .stem {
   margin: 12px 0;
   font-size: 14px;
   line-height: 1.8;
-  color: #16233a;
+  color: var(--color-text);
   white-space: pre-wrap;
 }
 .options {
@@ -386,11 +386,11 @@ function scoreText(value) {
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 9px;
   background: #fbfcfe;
   font-size: 13px;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 .option.correct {
   border-color: #b7e3c8;
@@ -420,7 +420,7 @@ function scoreText(value) {
 }
 .answer-block {
   padding: 10px 12px;
-  border: 1px solid #eef1f6;
+  border: 1px solid var(--color-surface-sub);
   border-radius: 9px;
   background: #fbfcfe;
 }
@@ -428,15 +428,15 @@ function scoreText(value) {
   margin: 6px 0 0;
   font-size: 13px;
   line-height: 1.7;
-  color: #16233a;
+  color: var(--color-text);
   white-space: pre-wrap;
 }
 .answer-block.reference p {
-  color: #1c4fb8;
+  color: var(--brand-700);
 }
 .answer-label {
   font-size: 11px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .ai-box {
   margin-top: 12px;
@@ -474,8 +474,8 @@ function scoreText(value) {
   color: #6b7688;
 }
 .analysis-label {
-  background: #eef4ff;
-  color: #1c4fb8;
+  background: var(--brand-50);
+  color: var(--brand-700);
 }
 @media (max-width: 780px) {
   .hero,

@@ -1,0 +1,63 @@
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.2.3
+    container_name: es01
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.enrollment.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - xpack.security.transport.ssl.enabled=false
+      - xpack.ml.enabled=false
+      - ES_JAVA_OPTS=-Xms4g -Xmx4g
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - search-net
+
+  canal-server:
+    image: canal/canal-server:v1.1.8
+    container_name: canal-server
+    restart: unless-stopped
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    ports:
+      - "11111:11111"
+    environment:
+      # 连接宿主机 MySQL（Docker Desktop 下 host.docker.internal 指向宿主机）
+      - canal.instance.master.address=host.docker.internal:3306
+      - canal.instance.dbUsername=canal
+      - canal.instance.dbPassword=canal123456
+      - canal.instance.connectionCharset=UTF-8
+      # 只订阅 kaoyan 库的变更（单引号保证正则里只有一个反斜杠）
+      - 'canal.instance.filter.regex=kaoyan\..*'
+      - canal.instance.filter.black.regex=
+    volumes:
+      - canal_logs:/home/admin/canal-server/logs
+    networks:
+      - search-net
+
+volumes:
+  es_data:
+  canal_logs:
+
+networks:
+  search-net:
+    driver: bridge

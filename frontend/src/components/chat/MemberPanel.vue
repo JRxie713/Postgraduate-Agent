@@ -140,7 +140,7 @@ function cancel() {
 }
 .tag.teacher {
   background: #eef3ff;
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .add-box {
   padding: 10px;
@@ -174,7 +174,7 @@ function cancel() {
   padding: 5px;
   border: 0;
   border-radius: 7px;
-  background: #2f6fe4;
+  background: var(--color-primary);
   color: #fff;
   font-size: 11px;
   cursor: pointer;

@@ -9,5 +9,4 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 @MapperScan("com.demo.scaffoldbackend.assistant.mapper")
-public class AssistantMapperConfig {
-}
+public class AssistantMapperConfig {}

@@ -92,10 +92,10 @@ onMounted(loadHistory)
 .empty {
   padding: 20px;
   background: #ffffff;
-  border: 1px dashed #dde4ee;
+  border: 1px dashed var(--color-line-strong);
   border-radius: 12px;
   font-size: 13px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .list {
   display: grid;
@@ -108,7 +108,7 @@ onMounted(loadHistory)
   align-items: center;
   padding: 18px 20px;
   background: #ffffff;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 14px;
 }
 .record.clickable {
@@ -116,17 +116,17 @@ onMounted(loadHistory)
 }
 .record.clickable:hover {
   border-color: #b9cff7;
-  box-shadow: 0 0 0 2px #eef4ff;
+  box-shadow: 0 0 0 2px var(--brand-50);
 }
 .record h3 {
   margin: 0 0 6px;
   font-size: 16px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .record p {
   margin: 0;
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .submit-time {
   margin-top: 2px;
@@ -136,7 +136,7 @@ onMounted(loadHistory)
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
-  color: #46526b;
+  color: var(--color-text-body);
 }
 .record-right {
   display: flex;
@@ -149,12 +149,12 @@ onMounted(loadHistory)
   margin: 0;
   font-size: 22px;
   font-weight: 600;
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .score em {
   font-style: normal;
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .status {
   padding: 1px 9px;
@@ -171,10 +171,10 @@ onMounted(loadHistory)
 }
 .view {
   font-size: 12px;
-  color: #2f6fe4;
+  color: var(--color-primary);
 }
 .view.muted {
-  color: #97a1b5;
+  color: var(--color-text-faint);
 }
 @media (max-width: 720px) {
   .record {

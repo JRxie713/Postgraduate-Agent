@@ -5,10 +5,12 @@ import {
   finishInterview,
   generateFollowUp,
   getCurrentQuestion,
+  getInterviewConfig,
   getInterviewReport,
   getInterviewSession,
   heartbeatInterview,
   interviewReminders,
+  interviewReportReminders,
   listEnglishReviews,
   listInterviewSessions,
   listInterviewTurns,
@@ -50,16 +52,93 @@ const session = ref(null)
 const turn = ref(null)
 const answer = ref('')
 const report = ref(null)
+// 报告已生成但尚未查看：先显示「查看报告」按钮，点击后才真正拉取（拉取才会标记已读）
+const reportReady = ref(false)
 const history = ref([])
 const englishHistory = ref([])
 const historyLoading = ref(false)
 
+// 未读面试报告：Quartz 按 cron 扫描后写入 Redis，前端每 15 秒轮询一次结果
+const unreadReports = ref([])
+const unreadOpen = ref(false)
+const dismissedUnreadIds = new Set()
+let unreadTimer = null
+
 const englishText = ref('')
 const englishResult = ref(null)
+// 批改结果已生成但尚未查看：先显示「查看批改结果」按钮
+const englishResultVisible = ref(false)
 
 // 超时未作答提醒（每 15 秒轮询一次，对应后端 Quartz 定时任务）
 const reminders = ref([])
 let reminderTimer = null
+
+// ===== 单场面试倒计时：上限来自后端 interview.reminder.max-session-minutes =====
+const maxSessionMinutes = ref(60)
+const remainingSeconds = ref(0)
+let countdownTimer = null
+let countdownDeadline = 0
+
+const countdownText = computed(() => {
+  const total = Math.max(0, remainingSeconds.value)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+})
+const countdownUrgent = computed(() => {
+  const total = Math.max(1, Number(maxSessionMinutes.value) || 60) * 60
+  const threshold = Math.min(300, Math.max(10, Math.round(total * 0.1)))
+  return remainingSeconds.value > 0 && remainingSeconds.value <= threshold
+})
+const countdownExpired = computed(() => remainingSeconds.value <= 0)
+
+function stopCountdown() {
+  if (countdownTimer) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+}
+
+// 以会话创建时间为起点计算剩余时长，换题、追问、继续作答都不会重置
+function startCountdown() {
+  stopCountdown()
+  if (!session.value || session.value.status !== 'ongoing') return
+  const limit = Math.max(1, Number(maxSessionMinutes.value) || 60)
+  const startedAt = session.value.createTime ? new Date(session.value.createTime).getTime() : Date.now()
+  const base = Number.isFinite(startedAt) ? startedAt : Date.now()
+  countdownDeadline = base + limit * 60 * 1000
+  remainingSeconds.value = Math.max(0, Math.ceil((countdownDeadline - Date.now()) / 1000))
+  if (remainingSeconds.value <= 0) return
+  countdownTimer = setInterval(() => {
+    remainingSeconds.value = Math.max(0, Math.ceil((countdownDeadline - Date.now()) / 1000))
+    if (remainingSeconds.value <= 0) stopCountdown()
+  }, 1000)
+}
+
+async function loadInterviewConfig() {
+  try {
+    const data = await getInterviewConfig()
+    if (data.code === 200 && data.data && data.data.maxSessionMinutes) {
+      maxSessionMinutes.value = Number(data.data.maxSessionMinutes) || 60
+      // 配置返回较晚时，按新上限重新计算剩余时间
+      if (session.value && session.value.status === 'ongoing') startCountdown()
+    }
+  } catch (e) {
+    // 配置读取失败时保持默认 60 分钟，不阻塞答题
+  }
+}
+
+// 进入会话 / 会话状态变化时自动开关倒计时
+watch(
+  () => (session.value ? `${session.value.id}|${session.value.status}|${session.value.createTime || ''}` : ''),
+  () => {
+    if (session.value && session.value.status === 'ongoing') {
+      startCountdown()
+    } else {
+      stopCountdown()
+    }
+  }
+)
 
 async function pollReminders() {
   if (!props.user || props.user.id == null) return
@@ -89,12 +168,17 @@ async function checkCurrentSession() {
 }
 
 onMounted(() => {
+  loadInterviewConfig()
+  pollUnreadReports()
+  unreadTimer = setInterval(pollUnreadReports, 15000)
   pollReminders()
   reminderTimer = setInterval(pollReminders, 15000)
 })
 
 onUnmounted(() => {
+  stopCountdown()
   if (reminderTimer) clearInterval(reminderTimer)
+  if (unreadTimer) clearInterval(unreadTimer)
 })
 
 async function resumeReminder(item) {
@@ -271,6 +355,7 @@ async function beginInterview() {
     if (data.code === 200) {
       session.value = data.data
       report.value = null
+      reportReady.value = false
       turn.value = null
       answer.value = ''
       await loadQuestion()
@@ -357,14 +442,24 @@ async function endInterview() {
     const data = await finishInterview(session.value.id)
     if (data.code === 200) {
       session.value.status = 'finished'
-      await loadReport(session.value.id)
-      message.value = '面试已结束，报告生成完毕'
+      // 只生成报告，不自动打开：避免没来得及验证「未读报告提醒」就被标记已读
+      report.value = null
+      reportReady.value = true
+      message.value = '面试已结束，报告已生成。点击「查看报告」阅读'
     } else {
       message.value = data.message || '生成报告失败'
     }
   } finally {
     busy.value = false
   }
+}
+
+// 用户主动点击「查看报告」才拉取，GET /report 会把 report_read 置 1
+async function viewReport() {
+  if (!session.value) return
+  reportReady.value = false
+  await loadReport(session.value.id)
+  if (!report.value) reportReady.value = true
 }
 
 async function loadReport(id) {
@@ -380,6 +475,7 @@ function resetInterview() {
   session.value = null
   turn.value = null
   report.value = null
+  reportReady.value = false
   answer.value = ''
   message.value = ''
   reviewIndex.value = null
@@ -402,9 +498,39 @@ async function loadHistory() {
   }
 }
 
+// 轮询 Quartz 扫描结果：只展示尚未被用户"稍后"掉的未读报告
+async function pollUnreadReports() {
+  if (!props.user || props.user.id == null) return
+  try {
+    const data = await interviewReportReminders(props.user.id)
+    if (data.code !== 200) return
+    const list = (data.data || []).filter((item) => !dismissedUnreadIds.has(item.id))
+    if (!list.length) {
+      unreadReports.value = []
+      unreadOpen.value = false
+      return
+    }
+    unreadReports.value = list
+    unreadOpen.value = true
+  } catch (e) {
+    // 提醒失败不影响面试主流程
+  }
+}
+
+function closeUnread() {
+  unreadReports.value.forEach((item) => dismissedUnreadIds.add(item.id))
+  unreadOpen.value = false
+}
+
+function goUnread() {
+  closeUnread()
+  switchSub('history')
+}
+
 // 点开一条自我介绍批改记录：回到批改页展示当时的评分与建议
 function openEnglishHistory(item) {
   englishResult.value = item
+  englishResultVisible.value = true
   englishText.value = item.introduction || ''
   subTab.value = 'english'
   message.value = ''
@@ -421,11 +547,12 @@ async function openHistory(item) {
     }
     session.value = detail.data
     report.value = null
+    reportReady.value = false
     turn.value = null
     subTab.value = 'train'
     if (item.status === 'finished') {
       await loadReport(item.id)
-    } else {
+    } else if (item.status === 'ongoing') {
       await loadQuestion()
     }
   } finally {
@@ -447,6 +574,9 @@ async function submitEnglish() {
     )
     if (data.code === 200) {
       englishResult.value = data.data
+      // 批改完成先不展示结果，等用户点「查看批改结果」
+      englishResultVisible.value = false
+      message.value = '批改已完成，点击「查看批改结果」查看'
     } else {
       message.value = data.message || '批改失败'
     }
@@ -466,7 +596,6 @@ function switchSub(name) {
   <section class="interview">
     <div class="panel-head">
       <h2>复试 AI 训练</h2>
-      <span class="hint">题库出题 · 大模型点评 · 五维报告 · Quartz 定时提醒</span>
     </div>
 
     <div class="chips">
@@ -484,6 +613,24 @@ function switchSub(name) {
         <button class="reminder-btn" type="button" @click="resumeReminder(item)">继续作答</button>
         <button class="reminder-btn ghost" type="button" @click="giveUp(item.sessionId)">放弃</button>
       </p>
+    </div>
+
+    <!-- 未读面试报告弹窗：前端根据会话列表判断，不依赖定时任务 -->
+    <div v-if="unreadOpen && unreadReports.length" class="unread-mask" @click.self="closeUnread">
+      <div class="unread-dialog" role="dialog" aria-modal="true">
+        <h3>你有 {{ unreadReports.length }} 份面试报告未读</h3>
+        <p class="unread-sub">后台定时任务扫描到你有未读报告。</p>
+        <ul class="unread-list">
+          <li v-for="item in unreadReports" :key="item.id">
+            <span>{{ item.major }} · {{ typeText(item.trainingType) }}</span>
+            <em>{{ String(item.createTime || '').replace('T', ' ').slice(0, 16) }}</em>
+          </li>
+        </ul>
+        <div class="unread-actions">
+          <button class="ghost" type="button" @click="closeUnread">稍后</button>
+          <button class="primary" type="button" @click="goUnread">去查看</button>
+        </div>
+      </div>
     </div>
 
     <!-- ===== 模拟面试 ===== -->
@@ -590,6 +737,15 @@ function switchSub(name) {
           <p class="q-text">{{ turn.question }}</p>
         </div>
 
+        <p
+          v-if="turn && !answered"
+          :class="['countdown-hint', { urgent: countdownUrgent, expired: countdownExpired }]"
+        >
+          单场面试最长 {{ maxSessionMinutes }} 分钟 · 剩余
+          <strong>{{ countdownText }}</strong>
+          <span v-if="countdownExpired">，已超过单场最长时长，请尽快结束并生成报告</span>
+        </p>
+
         <textarea
           v-if="turn && !answered"
           v-model="answer"
@@ -635,6 +791,13 @@ function switchSub(name) {
         </template>
       </div>
 
+      <!-- 已放弃：不生成报告，提示重新开一场 -->
+      <div v-else-if="session.status === 'abandoned'" class="card">
+        <h3>该场面试已放弃</h3>
+        <p class="summary">这场面试没有生成报告，请重新开一场。</p>
+        <button class="primary" type="button" @click="resetInterview">重新开一场</button>
+      </div>
+
       <!-- 已结束：报告 -->
       <div v-else class="card">
         <div v-if="report" class="report">
@@ -675,6 +838,10 @@ function switchSub(name) {
             </div>
           </div>
         </div>
+        <div v-else-if="reportReady">
+          <h3>面试报告已生成</h3>
+          <button class="primary" type="button" @click="viewReport">查看报告</button>
+        </div>
         <p v-else class="empty">报告生成中…</p>
 
         <button class="primary" type="button" @click="resetInterview">再来一场</button>
@@ -691,7 +858,10 @@ function switchSub(name) {
           <div v-else class="history">
             <div v-for="item in history" :key="item.id" class="history-row">
               <button class="h-open" type="button" @click="openHistory(item)">
-                <span class="h-main">{{ item.major }} · {{ typeText(item.trainingType) }}</span>
+                <span class="h-main">
+                  {{ item.major }} · {{ typeText(item.trainingType) }}
+                  <em v-if="item.status === 'finished' && item.reportRead === 0" class="h-unread">报告未读</em>
+                </span>
                 <span class="h-meta">{{ difficultyText(item.difficulty) }} · {{ statusText(item.status) }}</span>
                 <span class="h-score">{{ item.score == null ? '—' : scoreOf(item.score) + ' 分' }}</span>
                 <span class="h-time">{{ String(item.createTime || '').replace('T', ' ').slice(0, 16) }}</span>
@@ -742,7 +912,13 @@ function switchSub(name) {
         </div>
       </div>
 
-      <div v-if="englishResult" class="card">
+      <div v-if="englishResult && !englishResultVisible" class="card">
+        <h3>批改已完成</h3>
+        <p class="summary">批改结果已生成，点击下方按钮查看。</p>
+        <button class="primary" type="button" @click="englishResultVisible = true">查看批改结果</button>
+      </div>
+
+      <div v-if="englishResult && englishResultVisible" class="card">
         <div class="report-head">
           <div>
             <h3>批改结果</h3>
@@ -797,130 +973,154 @@ function switchSub(name) {
 </template>
 
 <style scoped>
-.interview { display: grid; gap: 14px; }
+.interview { display: grid; gap: 14px; font-size: var(--text-base); }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; }
-.panel-head h2 { margin: 0; font-size: 18px; color: #16233a; }
-.hint { font-size: 12px; color: #7a869a; }
+.panel-head h2 { margin: 0; font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.2px; color: var(--color-text); }
+.hint { font-size: 12px; color: var(--color-text-muted); }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip {
-  padding: 6px 14px; border: 1px solid #dde4ee; border-radius: 999px;
-  background: #ffffff; color: #46526b; font-size: 12px; cursor: pointer;
+  padding: 6px 14px; border: 1px solid var(--color-line-strong); border-radius: 999px;
+  background: #ffffff; color: var(--color-text-body); font-size: var(--text-sm); cursor: pointer;
 }
-.chip.active { border-color: #2f6fe4; background: #eef4ff; color: #1c4fb8; }
+.chip.active { border-color: var(--color-primary); background: var(--brand-50); color: var(--brand-700); }
 .message {
   margin: 0; padding: 10px 12px; border-radius: 9px; background: #ffffff;
-  border: 1px solid #e8edf5; font-size: 13px; color: #46526b;
+  border: 1px solid var(--color-line); font-size: var(--text-base); color: var(--color-text-body);
 }
-.card { padding: 18px; background: #ffffff; border: 1px solid #e8edf5; border-radius: 14px; }
+.card { padding: 18px; background: #ffffff; border: 1px solid var(--color-line); border-radius: 14px; }
 .reminder {
   display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px;
   background: #fffaeb; border: 1px solid #fec84b;
 }
 .reminder-row { margin: 0; display: flex; align-items: center; gap: 12px; }
-.reminder-text { font-size: 13px; color: #b54708; line-height: 1.6; }
+.reminder-text { font-size: var(--text-base); color: #b54708; line-height: 1.6; }
 .reminder-btn {
   margin-left: auto; flex: none; padding: 6px 14px; border: none; border-radius: 8px;
   background: #dc6803; color: #fff; font-size: 12px; cursor: pointer;
 }
 .reminder-btn:hover { background: #b54708; }
 .reminder-btn.ghost { background: #fff; color: #b54708; border: 1px solid #fec84b; }
+.unread-mask {
+  position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, 0.38); padding: 20px;
+}
+.unread-dialog {
+  width: min(520px, 100%); background: #fff; border-radius: 16px; padding: 22px 24px;
+  border: 1px solid var(--color-line); box-shadow: 0 24px 60px rgba(16, 24, 40, 0.22);
+}
+.unread-dialog h3 { margin: 0 0 6px; font-size: var(--text-lg); color: var(--color-text); }
+.unread-sub { margin: 0 0 14px; font-size: var(--text-sm); color: var(--color-text-muted); }
+.unread-list { margin: 0 0 18px; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 220px; overflow: auto; }
+.unread-list li {
+  display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px;
+  background: var(--color-surface-sub); border-radius: 10px; font-size: var(--text-base); color: var(--color-text);
+}
+.unread-list em { font-style: normal; font-size: var(--text-xs); color: var(--color-text-muted); flex: none; }
+.unread-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.unread-actions .primary { margin-top: 0; }
+.unread-actions .ghost { padding: 8px 16px; }
 .setup-grid { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
 .setup-grid label { display: grid; gap: 6px; font-size: 12px; color: #6b7688; }
-.setup-grid label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #46526b; }
+.setup-grid label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-body); }
 .setup-grid select {
-  padding: 8px 10px; border: 1px solid #dde4ee; border-radius: 8px;
-  font-size: 13px; color: #16233a; background: #fff;
+  padding: 8px 10px; border: 1px solid var(--color-line-strong); border-radius: 8px;
+  font-size: var(--text-base); color: var(--color-text); background: #fff;
 }
 .primary {
   margin-top: 16px; padding: 9px 18px; border: none; border-radius: 8px;
-  background: #2f6fe4; color: #fff; font-size: 13px; cursor: pointer;
+  background: var(--color-primary); color: #fff; font-size: 13px; cursor: pointer;
 }
 .primary:disabled { opacity: 0.6; cursor: not-allowed; }
 .ghost {
-  padding: 9px 16px; border: 1px solid #dde4ee; border-radius: 8px;
-  background: #fff; color: #1c4fb8; font-size: 13px; cursor: pointer;
+  padding: 9px 16px; border: 1px solid var(--color-line-strong); border-radius: 8px;
+  background: #fff; color: var(--brand-700); font-size: 13px; cursor: pointer;
 }
 .ghost.sm { padding: 5px 10px; font-size: 12px; }
 .review-panel {
   padding: 14px 16px; border: 1px solid #dbe6fb; border-radius: 12px; background: #f7faff;
 }
 .review-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-.review-title { font-size: 12px; color: #1c4fb8; }
+.review-title { font-size: 12px; color: var(--brand-700); }
 .review-nav { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-.review-q { margin: 0 0 10px; font-size: 14px; line-height: 1.7; color: #16233a; }
+.review-q { margin: 0 0 10px; font-size: var(--text-base); line-height: 1.7; color: var(--color-text); }
 .session-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-.tag { padding: 2px 10px; border-radius: 999px; background: #e8f0ff; color: #1c4fb8; font-size: 12px; }
+.tag { padding: 2px 10px; border-radius: 999px; background: var(--brand-50); color: var(--brand-700); font-size: 12px; }
 .tag.danger { background: #fef3f2; color: #b42318; }
-.rounds { margin-left: auto; font-size: 12px; color: #7a869a; }
-.question { padding: 14px 16px; background: #f7f9fc; border-radius: 12px; }
-.q-label { margin: 0 0 8px; font-size: 12px; color: #7a869a; }
-.q-text { margin: 0; font-size: 15px; line-height: 1.7; color: #16233a; }
+.rounds { margin-left: auto; font-size: 12px; color: var(--color-text-muted); }
+.question { padding: 14px 16px; background: var(--color-surface-sub); border-radius: 12px; }
+.q-label { margin: 0 0 8px; font-size: 12px; color: var(--color-text-muted); }
+.q-text { margin: 0; font-size: var(--text-lg); line-height: 1.7; color: var(--color-text); }
 .badge { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; }
 .badge.ok { background: #ecfdf3; color: #067647; }
 .badge.warn { background: #fffaeb; color: #b54708; }
-.badge.ai { background: #eef4ff; color: #2a5bd7; }
+.badge.ai { background: var(--brand-50); color: #2a5bd7; }
 .background-field { display: block; margin-top: 12px; }
-.background-field span { display: block; margin-bottom: 6px; font-size: 12px; color: #7a869a; }
+.background-field span { display: block; margin-bottom: 6px; font-size: 12px; color: var(--color-text-muted); }
 .background-field textarea {
   width: 100%; box-sizing: border-box; padding: 10px 12px;
-  border: 1px solid #dde4ee; border-radius: 10px;
-  font-size: 13px; line-height: 1.6; resize: vertical;
+  border: 1px solid var(--color-line-strong); border-radius: 10px;
+  font-size: var(--text-base); line-height: 1.6; resize: vertical;
 }
 .answer {
   width: 100%; margin-top: 14px; padding: 12px 14px; box-sizing: border-box;
-  border: 1px solid #dde4ee; border-radius: 10px; font-size: 13px; line-height: 1.7;
-  color: #16233a; resize: vertical; font-family: inherit;
+  border: 1px solid var(--color-line-strong); border-radius: 10px; font-size: var(--text-base); line-height: 1.7;
+  color: var(--color-text); resize: vertical; font-family: inherit;
 }
-.feedback { margin-top: 14px; padding: 14px 16px; border: 1px solid #eef1f6; border-radius: 12px; }
-.fb-head { display: flex; justify-content: space-between; font-size: 12px; color: #7a869a; }
-.fb-answer { margin: 8px 0 12px; font-size: 13px; color: #46526b; line-height: 1.7; white-space: pre-wrap; }
+.feedback { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--color-surface-sub); border-radius: 12px; }
+.fb-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--color-text-muted); }
+.fb-answer { margin: 8px 0 12px; font-size: var(--text-base); color: var(--color-text-body); line-height: 1.7; white-space: pre-wrap; }
 .scores { display: flex; gap: 10px; flex-wrap: wrap; }
-.fb-total { margin: 0 0 10px; font-size: 13px; color: #46526b; }
-.fb-total strong { font-size: 18px; color: #2f6fe4; }
+.fb-total { margin: 0 0 10px; font-size: var(--text-base); color: var(--color-text-body); }
+.fb-total strong { font-size: 18px; color: var(--color-primary); }
 .fb-total em { font-style: normal; font-size: 11px; color: #8a94a6; margin-left: 4px; }
 .score-item {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 8px 16px; border-radius: 10px; background: #eef4ff;
+  padding: 8px 16px; border-radius: 10px; background: var(--brand-50);
 }
 .score-item span { font-size: 11px; color: #5a6b85; }
-.score-item strong { font-size: 16px; color: #2f6fe4; }
+.score-item strong { font-size: 16px; color: var(--color-primary); }
 .score-item em { font-style: normal; font-size: 10px; color: #8a94a6; }
-.fb-text { margin: 12px 0 0; font-size: 13px; line-height: 1.8; color: #16233a; white-space: pre-wrap; }
+.fb-text { margin: 12px 0 0; font-size: var(--text-base); line-height: 1.8; color: var(--color-text); white-space: pre-wrap; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .report-head { display: flex; justify-content: space-between; align-items: flex-start; }
-.report-head h3 { margin: 0 0 6px; font-size: 16px; color: #16233a; }
-.report-sub { margin: 0; font-size: 12px; color: #7a869a; }
+.report-head h3 { margin: 0 0 6px; font-size: 16px; color: var(--color-text); }
+.report-sub { margin: 0; font-size: 12px; color: var(--color-text-muted); }
 .total { text-align: right; }
-.total strong { display: block; font-size: 30px; color: #2f6fe4; line-height: 1; }
+.total strong { display: block; font-size: 30px; color: var(--color-primary); line-height: 1; }
 .total strong em { font-style: normal; font-size: 14px; margin-left: 3px; }
-.total span { font-size: 12px; color: #7a869a; }
+.total span { font-size: 12px; color: var(--color-text-muted); }
 .dims { display: grid; gap: 10px; margin: 18px 0; }
 .dim { display: grid; grid-template-columns: 70px 1fr 74px; align-items: center; gap: 12px; }
 .dim-label { font-size: 12px; color: #5a6b85; }
-.bar { height: 8px; background: #eef1f6; border-radius: 999px; overflow: hidden; }
-.bar-in { height: 100%; background: linear-gradient(90deg, #4c8bf5, #2f6fe4); }
-.dim-value { font-size: 13px; color: #2f6fe4; text-align: right; }
+.bar { height: 8px; background: var(--color-surface-sub); border-radius: 999px; overflow: hidden; }
+.bar-in { height: 100%; background: linear-gradient(90deg, var(--color-primary), var(--color-primary)); }
+.dim-value { font-size: 13px; color: var(--color-primary); text-align: right; }
 .summary {
   margin: 0 0 16px; padding: 14px 16px; border-radius: 12px;
-  background: #f7f9fc; font-size: 13px; line-height: 1.8; color: #16233a;
+  background: var(--color-surface-sub); font-size: var(--text-base); line-height: 1.8; color: var(--color-text);
 }
 .report-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.report-cols h4 { margin: 0 0 8px; font-size: 13px; color: #16233a; }
+.report-cols h4 { margin: 0 0 8px; font-size: var(--text-base); color: var(--color-text); }
 .report-cols ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
-.report-cols li { font-size: 13px; line-height: 1.7; color: #46526b; word-break: break-word; }
-.muted { color: #97a1b5; }
+.report-cols li { font-size: var(--text-base); line-height: 1.7; color: var(--color-text-body); word-break: break-word; }
+.muted { color: var(--color-text-faint); }
+.countdown-hint { margin: 0 0 8px; font-size: 12px; color: #5a6b85; }
+.countdown-hint strong { margin-left: 4px; color: var(--color-primary); font-size: 14px; }
+.countdown-hint.urgent strong { color: #d97706; }
+.countdown-hint.expired { color: #d92d20; }
+.countdown-hint.expired strong { color: #d92d20; }
 .history-block { display: grid; gap: 10px; }
-.history-title { margin: 0; font-size: 14px; color: #16233a; }
+.history-title { margin: 0; font-size: 14px; color: var(--color-text); }
 .history { display: grid; gap: 10px; }
 .history-row {
   display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px;
-  padding: 6px 10px 6px 6px; background: #fff; border: 1px solid #e8edf5; border-radius: 12px;
+  padding: 6px 10px 6px 6px; background: #fff; border: 1px solid var(--color-line); border-radius: 12px;
 }
-.history-row:hover { border-color: #2f6fe4; }
+.history-row:hover { border-color: var(--color-primary); }
 .h-open {
   display: grid; grid-template-columns: 1.6fr 1.4fr 60px 130px; align-items: center; gap: 12px;
   padding: 6px 10px; background: none; border: none; text-align: left; cursor: pointer;
-  font-size: 13px; color: #16233a;
+  font-size: var(--text-base); color: var(--color-text);
 }
 .h-abandon {
   padding: 6px 12px; border: 1px solid #f2c7c3; border-radius: 8px; background: #fff;
@@ -928,13 +1128,17 @@ function switchSub(name) {
 }
 .h-abandon:hover { background: #fef3f2; }
 .h-main { font-weight: 600; }
-.h-meta { font-size: 12px; color: #7a869a; }
-.h-score { color: #2f6fe4; text-align: right; }
-.h-time { font-size: 12px; color: #97a1b5; text-align: right; }
+.h-unread {
+  margin-left: 8px; padding: 1px 6px; border-radius: 6px;
+  background: #fef3f2; color: #d92d20; font-size: 11px; font-style: normal; font-weight: 600;
+}
+.h-meta { font-size: 12px; color: var(--color-text-muted); }
+.h-score { color: var(--color-primary); text-align: right; }
+.h-time { font-size: 12px; color: var(--color-text-faint); text-align: right; }
 .block-label { display: block; margin-bottom: 8px; font-size: 12px; color: #6b7688; }
 .empty {
-  margin: 0; padding: 18px; background: #fff; border: 1px dashed #dde4ee;
-  border-radius: 12px; font-size: 13px; color: #7a869a;
+  margin: 0; padding: 18px; background: #fff; border: 1px dashed var(--color-line-strong);
+  border-radius: 12px; font-size: var(--text-base); color: var(--color-text-muted);
 }
 @media (max-width: 860px) {
   .report-cols { grid-template-columns: 1fr; }

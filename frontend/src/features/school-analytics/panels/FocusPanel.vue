@@ -4,7 +4,7 @@
       <div class="sa-card-head">
         <div>
           <h3>院校关注</h3>
-          <p class="sa-hint">点击院校名称查看院校简历并记录浏览；关注人数与今日浏览 / 关注明细会同步更新。</p>
+          <p class="sa-hint">查看院校档案，关注感兴趣的院校，随时了解最新动态。</p>
         </div>
         <button class="sa-btn" :disabled="loading" @click="load">刷新</button>
       </div>
@@ -13,7 +13,7 @@
       <p v-else-if="error" class="sa-error">{{ error }}</p>
 
       <div v-if="userId" class="focus-grid">
-        <article v-for="card in cards" :key="card.schoolId" class="focus-card">
+        <article v-for="card in cards" :key="card.schoolId" class="focus-card" :class="{ 'is-followed': card.followed }">
           <button type="button" class="focus-name" @click="openSchool(card)">
             {{ card.schoolName }}
           </button>
@@ -447,7 +447,7 @@ function closeDetail() {
 .focus-card {
   padding: 14px 16px;
   background: #fbfcfe;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 10px;
   display: flex;
   flex-direction: column;
@@ -460,7 +460,7 @@ function closeDetail() {
   text-align: left;
   font-size: 14px;
   font-weight: 600;
-  color: #16233a;
+  color: var(--color-text);
   cursor: pointer;
 }
 .focus-name:hover {
@@ -469,7 +469,7 @@ function closeDetail() {
 }
 .focus-meta {
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .focus-actions {
   display: flex;
@@ -478,10 +478,10 @@ function closeDetail() {
 .focus-actions button {
   min-width: 64px;
   padding: 6px 12px;
-  border: 1px solid #dde4ee;
+  border: 1px solid var(--color-line-strong);
   border-radius: 8px;
   background: #fff;
-  color: #1c4fb8;
+  color: var(--brand-700);
   font-size: 12px;
   cursor: pointer;
 }
@@ -490,8 +490,8 @@ function closeDetail() {
   opacity: 0.65;
 }
 .focus-actions button.follow {
-  background: #2f6fe4;
-  border-color: #2f6fe4;
+  background: var(--color-primary);
+  border-color: var(--color-primary);
   color: #fff;
 }
 .focus-actions button.unfollow {
@@ -580,8 +580,8 @@ function closeDetail() {
   height: 20px;
   padding: 0 8px;
   border-radius: 999px;
-  background: #eef4ff;
-  color: #2f6fe4;
+  background: var(--brand-50);
+  color: var(--color-primary);
   font-size: 11px;
   font-weight: 600;
 }
@@ -616,7 +616,7 @@ function closeDetail() {
 .detail-summary {
   margin: 12px 0 0;
   padding: 10px 12px;
-  border-left: 3px solid #2f6fe4;
+  border-left: 3px solid var(--color-primary);
   background: #f7f9ff;
   color: #5d6b82;
   font-size: 12px;
@@ -630,7 +630,7 @@ function closeDetail() {
 }
 .detail-stats > div {
   padding: 12px 14px;
-  background: #f7f9fc;
+  background: var(--color-surface-sub);
   border: 1px solid #eef1f5;
   border-radius: 9px;
 }
@@ -676,7 +676,7 @@ function closeDetail() {
 .detail-major {
   padding: 12px 14px;
   background: #fbfcfe;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 9px;
 }
 .detail-major-head {
@@ -689,7 +689,7 @@ function closeDetail() {
 .detail-major h5 {
   margin: 0;
   font-size: 13px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .major-level {
   flex: 0 0 auto;
@@ -704,7 +704,7 @@ function closeDetail() {
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   font-size: 12px;
-  color: #7a869a;
+  color: var(--color-text-muted);
 }
 .detail-grid b {
   color: #1f2329;
@@ -712,7 +712,7 @@ function closeDetail() {
 .feature-card {
   padding: 12px 14px;
   background: #fbfcfe;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--color-line);
   border-radius: 9px;
 }
 .feature-head {
@@ -725,7 +725,7 @@ function closeDetail() {
 .feature-head h5 {
   margin: 0;
   font-size: 13px;
-  color: #16233a;
+  color: var(--color-text);
 }
 .risk-tags {
   display: flex;
@@ -775,4 +775,23 @@ function closeDetail() {
     grid-template-columns: 1fr;
   }
 }
+.sa-card-head { align-items: center; margin-bottom: 20px; }
+.sa-card-head h3, .focus-tracks h3 { font-size: 18px; color: var(--color-text); }
+.sa-hint { margin-top: 7px; font-size: 13px; color: var(--color-text-muted); }
+.sa-btn { height: 36px; background: var(--color-surface); border-color: var(--color-line-strong); color: var(--color-text-body); }
+.sa-btn:hover:not(:disabled) { border-color: var(--color-primary-line); color: var(--color-primary); }
+.focus-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; }
+.focus-card { min-width: 0; padding: 16px; gap: 10px; background: var(--color-surface); border-radius: var(--radius-md); transition: border-color var(--dur), box-shadow var(--dur), transform var(--dur); }
+.focus-card:hover { border-color: var(--color-primary-line); box-shadow: var(--shadow-sm); transform: translateY(-2px); }
+.focus-card.is-followed { border-color: var(--color-primary-line); background: var(--color-primary-soft); }
+.focus-name { min-height: 22px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.focus-name:hover { color: var(--color-primary); }
+.focus-meta { flex: 1; color: var(--color-text-muted); line-height: 1.5; }
+.focus-actions { padding-top: 10px; border-top: 1px solid var(--color-line); }
+.focus-actions button { min-width: 70px; font-weight: 600; }
+.focus-actions button.follow { background: var(--color-primary-soft); border-color: var(--color-primary-line); color: var(--color-primary); }
+.focus-actions button.follow:hover:not(:disabled) { background: var(--color-primary); color: white; }
+.focus-actions button.unfollow { background: var(--color-surface); border-color: var(--color-line-strong); color: var(--color-text-muted); }
+.focus-list li { padding: 10px 0; border-color: var(--color-line); }
+.focus-list em { color: var(--color-primary); }
 </style>

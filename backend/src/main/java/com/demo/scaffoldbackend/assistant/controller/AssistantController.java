@@ -6,67 +6,152 @@ import com.demo.scaffoldbackend.assistant.vo.*;
 import com.demo.scaffoldbackend.common.exception.BusinessException;
 import com.demo.scaffoldbackend.common.result.Result;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.Authentication;
-import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/assistant")
 @RequiredArgsConstructor
 @PreAuthorize("hasRole('STUDENT')")
 public class AssistantController {
+
     private final AssistantService assistantService;
-    @GetMapping("/preference") public Result<AssistantPreferenceVO> preference(Authentication a) { return Result.success(assistantService.preference(userId(a))); }
-    @PutMapping("/preference") public Result<AssistantPreferenceVO> updatePreference(Authentication a, @Valid @RequestBody AssistantPreferenceDTO dto) { return Result.success(assistantService.updatePreference(userId(a), dto)); }
-    @PostMapping("/sessions") public Result<AssistantSessionVO> createSession(Authentication a, @RequestBody AssistantSessionDTO dto) { return Result.success(assistantService.createSession(userId(a), dto)); }
-    @PutMapping("/sessions/{id}") public Result<AssistantSessionVO> renameSession(Authentication a, @PathVariable Long id, @RequestBody AssistantSessionDTO dto) { return Result.success(assistantService.renameSession(userId(a), id, dto)); }
-    @GetMapping("/sessions") public Result<List<AssistantSessionVO>> sessions(Authentication a) { return Result.success(assistantService.sessions(userId(a))); }
-    @DeleteMapping("/sessions/{id}") public Result<Boolean> deleteSession(Authentication a, @PathVariable Long id) { assistantService.deleteSession(userId(a), id); return Result.success(true); }
-    @GetMapping("/sessions/{id}/messages") public Result<List<AssistantMessageVO>> messages(Authentication a, @PathVariable Long id) { return Result.success(assistantService.messages(userId(a), id)); }
-    @PostMapping("/sessions/{id}/messages") public Result<AssistantReplyVO> send(Authentication a, @PathVariable Long id, @Valid @RequestBody AssistantMessageDTO dto) { return Result.success(assistantService.send(userId(a), id, dto)); }
-    @PostMapping(value = "/sessions/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(Authentication a, @PathVariable Long id,
-                             @Valid @RequestBody AssistantMessageDTO dto) {
+
+    @GetMapping("/preference")
+    public Result<AssistantPreferenceVO> preference(Authentication a) {
+        return Result.success(assistantService.preference(userId(a)));
+    }
+
+    @PutMapping("/preference")
+    public Result<AssistantPreferenceVO> updatePreference(
+        Authentication a,
+        @Valid @RequestBody AssistantPreferenceDTO dto
+    ) {
+        return Result.success(assistantService.updatePreference(userId(a), dto));
+    }
+
+    @PostMapping("/sessions")
+    public Result<AssistantSessionVO> createSession(
+        Authentication a,
+        @RequestBody AssistantSessionDTO dto
+    ) {
+        return Result.success(assistantService.createSession(userId(a), dto));
+    }
+
+    @PutMapping("/sessions/{id}")
+    public Result<AssistantSessionVO> renameSession(
+        Authentication a,
+        @PathVariable Long id,
+        @RequestBody AssistantSessionDTO dto
+    ) {
+        return Result.success(assistantService.renameSession(userId(a), id, dto));
+    }
+
+    @GetMapping("/sessions")
+    public Result<List<AssistantSessionVO>> sessions(Authentication a) {
+        return Result.success(assistantService.sessions(userId(a)));
+    }
+
+    @DeleteMapping("/sessions/{id}")
+    public Result<Boolean> deleteSession(Authentication a, @PathVariable Long id) {
+        assistantService.deleteSession(userId(a), id);
+        return Result.success(true);
+    }
+
+    @GetMapping("/sessions/{id}/messages")
+    public Result<List<AssistantMessageVO>> messages(Authentication a, @PathVariable Long id) {
+        return Result.success(assistantService.messages(userId(a), id));
+    }
+
+    @PostMapping("/sessions/{id}/messages")
+    public Result<AssistantReplyVO> send(
+        Authentication a,
+        @PathVariable Long id,
+        @Valid @RequestBody AssistantMessageDTO dto
+    ) {
+        return Result.success(assistantService.send(userId(a), id, dto));
+    }
+
+    @PostMapping(
+        value = "/sessions/{id}/messages/stream",
+        produces = MediaType.TEXT_EVENT_STREAM_VALUE
+    )
+    public SseEmitter stream(
+        Authentication a,
+        @PathVariable Long id,
+        @Valid @RequestBody AssistantMessageDTO dto
+    ) {
         Integer currentUserId = userId(a);
         SseEmitter emitter = new SseEmitter(95_000L);
         AtomicBoolean closed = new AtomicBoolean(false);
         emitter.onCompletion(() -> closed.set(true));
-        emitter.onTimeout(() -> { closed.set(true); emitter.complete(); });
+        emitter.onTimeout(() -> {
+            closed.set(true);
+            emitter.complete();
+        });
         emitter.onError(error -> closed.set(true));
         CompletableFuture.runAsync(() -> {
             try {
-                AssistantReplyVO reply = assistantService.sendStream(currentUserId, id, dto,
-                        delta -> sendEvent(emitter, closed, "delta", Map.of("content", delta)));
-                sendEvent(emitter, closed, "done", reply);
+                // 业务层每生成一段文字，就通过 delta 推给前端
+                AssistantReplyVO reply = assistantService.sendStream(
+                    currentUserId,
+                    id,
+                    dto,
+                    delta -> sendEvent(emitter, closed, "delta", Map.of("content", delta))
+                );
+                sendEvent(emitter, closed, "done", reply); // 通知前端：回答完成
                 emitter.complete();
             } catch (CancellationException ignored) {
                 emitter.complete();
             } catch (Exception e) {
                 if (!closed.get()) {
-                    sendEvent(emitter, closed, "error", Map.of("message", "回答生成失败，请稍后重试"));
+                    sendEvent(
+                        emitter,
+                        closed,
+                        "error",
+                        Map.of("message", "回答生成失败，请稍后重试")
+                    );
                     emitter.complete();
                 }
             }
         });
         return emitter;
     }
+
     @DeleteMapping("/sessions/{sessionId}/messages/{messageId}")
-    public Result<Boolean> deleteMessage(Authentication a, @PathVariable Long sessionId,
-                                         @PathVariable Long messageId) {
+    public Result<Boolean> deleteMessage(
+        Authentication a,
+        @PathVariable Long sessionId,
+        @PathVariable Long messageId
+    ) {
         assistantService.deleteMessage(userId(a), sessionId, messageId);
         return Result.success(true);
     }
-    @GetMapping("/encouragement") public Result<EncouragementVO> encouragement(Authentication a) { return Result.success(assistantService.encouragement(userId(a))); }
-    private Integer userId(Authentication a) { try { if (a == null) throw new NumberFormatException(); return Integer.valueOf(a.getName()); } catch (NumberFormatException e) { throw new BusinessException(401, "未登录或令牌已失效"); } }
+
+    @GetMapping("/encouragement")
+    public Result<EncouragementVO> encouragement(Authentication a) {
+        return Result.success(assistantService.encouragement(userId(a)));
+    }
+
+    private Integer userId(Authentication a) {
+        try {
+            if (a == null) throw new NumberFormatException();
+            return Integer.valueOf(a.getName());
+        } catch (NumberFormatException e) {
+            throw new BusinessException(401, "未登录或令牌已失效");
+        }
+    }
+
     private void sendEvent(SseEmitter emitter, AtomicBoolean closed, String name, Object data) {
         if (closed.get()) throw new CancellationException("客户端已断开");
         try {

@@ -2,16 +2,20 @@ import { request, TOKEN_KEY } from '../../api/http'
 export const getPreference = () => request('/assistant/preference')
 export const updatePreference = (body) => request('/assistant/preference', { method: 'PUT', body })
 export const createSession = (body = {}) => request('/assistant/sessions', { method: 'POST', body })
-export const renameSession = (id, title) => request(`/assistant/sessions/${id}`, { method: 'PUT', body: { title } })
+export const renameSession = (id, title) =>
+  request(`/assistant/sessions/${id}`, { method: 'PUT', body: { title } })
 export const listSessions = () => request('/assistant/sessions')
 export const deleteSession = (id) => request(`/assistant/sessions/${id}`, { method: 'DELETE' })
 export const listMessages = (id) => request(`/assistant/sessions/${id}/messages`)
-export const sendMessage = (id, content) => request(`/assistant/sessions/${id}/messages`, { method: 'POST', body: { content } })
-export const deleteMessage = (sessionId, messageId) => request(`/assistant/sessions/${sessionId}/messages/${messageId}`, { method: 'DELETE' })
+export const sendMessage = (id, content) =>
+  request(`/assistant/sessions/${id}/messages`, { method: 'POST', body: { content } })
+export const deleteMessage = (sessionId, messageId) =>
+  request(`/assistant/sessions/${sessionId}/messages/${messageId}`, { method: 'DELETE' })
 export const getEncouragement = () => request(`/assistant/encouragement?t=${Date.now()}`)
 
 export async function streamMessage(id, content, { signal, onDelta } = {}) {
   const token = localStorage.getItem(TOKEN_KEY)
+  // 发送问题，保持连接以接收流式回答
   const response = await fetch(`/api/assistant/sessions/${id}/messages/stream`, {
     method: 'POST',
     headers: {
@@ -45,7 +49,7 @@ export async function streamMessage(id, content, { signal, onDelta } = {}) {
       }
       if (dataLines.length) {
         const data = JSON.parse(dataLines.join('\n'))
-        if (event === 'delta') onDelta?.(data.content || '')
+        if (event === 'delta') onDelta?.(data.content || '') // 收到一小段 AI 回答
         if (event === 'done') {
           completed = data
           reader.cancel().catch(() => {})

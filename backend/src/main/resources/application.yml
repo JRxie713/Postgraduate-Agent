@@ -16,6 +16,9 @@ spring:
     password: ${DB_PASSWORD}
     hikari:
       initialization-fail-timeout: -1
+      # 兼容历史数据中的零日期（0000-00-00），读为 null，避免全量同步整表失败
+      data-source-properties:
+        zeroDateTimeBehavior: CONVERT_TO_NULL
 
   data:
     redis:
@@ -64,6 +67,14 @@ spring:
           ssl:
             enable: true
 
+  # Elasticsearch 全文检索（Docker 单节点，开发环境关闭安全认证）
+  elasticsearch:
+    uris: ${ES_URIS:http://127.0.0.1:9200}
+    username: ${ES_USERNAME:}
+    password: ${ES_PASSWORD:}
+    connection-timeout: 5s
+    socket-timeout: 30s
+
 mybatis-plus:
   mapper-locations: classpath:mapper/*.xml
   type-aliases-package: com.demo.scaffoldbackend.entity
@@ -101,3 +112,53 @@ logging:
   level:
     com.zaxxer.hikari: DEBUG
     com.mysql.cj: DEBUG
+
+
+
+# ===== 全文检索模块配置 =====
+search:
+  # 统一搜索索引名（所有可搜索业务数据归一到该索引，用 docType 区分）
+  index-name: kaoyan_search
+  # 启动时是否执行全量同步（MySQL -> ES），首次部署必须为 true
+  full-sync-on-startup: true
+  # 全量同步前是否先清空索引（重建场景用 true；常规启动保持 false，仅 upsert 合并）
+  full-sync-recreate: false
+  # 搜索默认每页大小
+  default-size: 10
+
+  # ===== 语义向量（embedding）配置：调 OpenAI 兼容 /embeddings 接口 =====
+  embedding:
+    # 是否为文档计算语义向量；未配置 api-key 时自动跳过，语义搜索降级为全文
+    enabled: true
+    # 向量来源：auto=优先调接口、失败回退本地词法向量；api=只调接口（失败则不写向量）；local=只用本地向量
+    provider: ${SEARCH_EMBEDDING_PROVIDER:auto}
+    # embedding 服务地址与密钥；默认复用 AI 评分配置，可用 SEARCH_EMBEDDING_* 单独指向支持 embeddings 的服务
+    base-url: ${SEARCH_EMBEDDING_BASE_URL:${MOCK_AI_BASE_URL:https://api.openai.com/v1}}
+    api-key: ${SEARCH_EMBEDDING_API_KEY:${MOCK_AI_API_KEY:}}
+    # 向量维度，须与所选模型输出一致：text-embedding-3-small=1536，text-embedding-v3=1024
+    dims: ${SEARCH_EMBEDDING_DIMS:1536}
+    # embedding 模型名（OpenAI / 百炼 / DeepSeek 等 OpenAI 兼容接口）
+    model: ${SEARCH_EMBEDDING_MODEL:text-embedding-3-small}
+    # 全量同步时每批送多少条文本一次调用：百炼 text-embedding-v3 单次最多 10 条，OpenAI 可调到 64
+    batch-size: ${SEARCH_EMBEDDING_BATCH_SIZE:10}
+
+  # ===== 搜索联想提示 =====
+  suggest:
+    # 联想下拉返回条数
+    limit: 8
+
+# ===== Canal 增量同步配置（消费 MySQL binlog 实时写 ES）=====
+canal:
+  # 是否启用 Canal 增量消费者（本地无 canal-server 时可设 false，仅靠启动全量同步也能搜索）
+  enabled: ${CANAL_ENABLED:true}
+  # canal-server 地址（Docker 部署映射到宿主机 11111）
+  server: ${CANAL_SERVER:127.0.0.1:11111}
+  # 订阅的 destination（canal-server 实例名）
+  destination: ${CANAL_DESTINATION:example}
+  username: ${CANAL_USERNAME:}
+  password: ${CANAL_PASSWORD:}
+  # 订阅规则：kaoyan 库下所有表；可按需细化为 kaoyan.question_content,kaoyan.school_major,...
+  subscribe: ${CANAL_SUBSCRIBE:kaoyan\..*}
+  # 拉取批大小与间隔
+  batch-size: 100
+  poll-interval-ms: 1000
