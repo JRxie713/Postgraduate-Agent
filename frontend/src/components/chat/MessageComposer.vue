@@ -14,9 +14,15 @@ const fileInput = ref(null)
 function submit() {
   const value = text.value.trim()
   if (!value || props.disabled) return
+  // 不在此处清空：由父组件依据发送结果决定。发送失败（如断线）时保留输入，避免内容丢失。
   emit('send-text', value)
+}
+
+function clearText() {
   text.value = ''
 }
+
+defineExpose({ clearText })
 
 function onEnter(event) {
   if (event.isComposing) return

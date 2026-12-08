@@ -28,6 +28,8 @@ import com.demo.scaffoldbackend.vo.ChatSessionVO;
 import com.demo.scaffoldbackend.vo.ChatTypingVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -45,6 +47,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -68,6 +72,14 @@ public class ChatServiceImpl implements ChatService {
     private static final String STATUS_NORMAL = "NORMAL";
     private static final String STATUS_RECALLED = "RECALLED";
 
+    /** 会话级发送锁的 key 前缀与过期时间（单条聊天事务为毫秒级，5 秒足够） */
+    private static final String SEND_LOCK_PREFIX = "chat:lock:send:";
+    private static final long SEND_LOCK_TTL_MS = 5000L;
+    /** 仅当锁值等于持有者 token 时才删除，避免锁过期后误删其他持有者的锁 */
+    private static final DefaultRedisScript<Long> UNLOCK_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class);
+
     private final ChatSessionMapper sessionMapper;
     private final ChatSessionMemberMapper memberMapper;
     private final ChatMessageMapper messageMapper;
@@ -75,6 +87,7 @@ public class ChatServiceImpl implements ChatService {
     private final UserMapper userMapper;
     private final ChatProperties properties;
     private final ChatFanoutPublisher publisher;
+    private final StringRedisTemplate redis;
 
     // ============================== 会话 ==============================
 
@@ -338,6 +351,20 @@ public class ChatServiceImpl implements ChatService {
         }
         ChatSession session = requireSession(dto.getSessionId());
         requireMember(session.getId(), userId);
+
+        // 同一会话串行化：保证自增 id 分配顺序 = 事务提交顺序 = 客户端可见顺序，
+        // 消除乱序；同时避免同一会话多个事务同时更新成员行导致的行锁竞争与死锁。
+        // 锁必须在事务结束（提交/回滚）后才释放，因此用 afterCompletion，不能用 finally。
+        String lockToken = lockSession(session.getId());
+        if (lockToken == null) {
+            throw new BusinessException(429, "消息发送繁忙，请稍后重试");
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                unlockSession(session.getId(), lockToken);
+            }
+        });
 
         // 幂等：同一会话内相同 clientMsgId 只落一条
         ChatMessage existing = messageMapper.selectOne(Wrappers.<ChatMessage>lambdaQuery()
@@ -707,6 +734,27 @@ public class ChatServiceImpl implements ChatService {
         ack.setMessage(message);
         ack.setMessageId(messageId);
         return ack;
+    }
+
+    /**
+     * 获取会话级发送锁：同一会话的发送串行化，保证自增 id 分配顺序 = 事务提交顺序 = 客户端可见顺序，
+     * 同时消除同一会话多个事务更新成员行导致的行锁竞争与死锁；不同会话用不同 key，互不阻塞。
+     *
+     * @return 持有者 token；获取失败返回 null
+     */
+    private String lockSession(Long sessionId) {
+        String token = UUID.randomUUID().toString();
+        Boolean ok = redis.opsForValue().setIfAbsent(
+                SEND_LOCK_PREFIX + sessionId, token, SEND_LOCK_TTL_MS, TimeUnit.MILLISECONDS);
+        return Boolean.TRUE.equals(ok) ? token : null;
+    }
+
+    /** 释放会话级发送锁：仅当锁值等于 token 时才删除，避免误删其他持有者的锁 */
+    private void unlockSession(Long sessionId, String token) {
+        if (sessionId == null || token == null) {
+            return;
+        }
+        redis.execute(UNLOCK_SCRIPT, List.of(SEND_LOCK_PREFIX + sessionId), token);
     }
 
     /** 事务提交后再广播，避免客户端收到尚未落库的消息 */

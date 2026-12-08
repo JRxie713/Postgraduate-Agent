@@ -56,7 +56,7 @@ export function connect(userId) {
 async function openClient() {
   if (!chat.userId || manualClose) return
   chat.connecting = true
-  const res = await api.getWsTicket()
+  const res = await api.getWsTicket()//申请票据
   if (!res || res.code !== 200) {
     chat.connecting = false
     chat.error = res && res.message ? res.message : '获取聊天连接票据失败'
@@ -529,13 +529,19 @@ function mergeMessages(older, current) {
 }
 
 async function resyncSession(sessionId) {
-  const list = chat.messages[sessionId] || []
-  const afterId = list.length ? list[list.length - 1].id : undefined
-  const res = await api.listMessages(sessionId, { afterId, size: 100 })
-  if (res.code === 200 && res.data && res.data.length) {
+  // 断线重连后循环补拉，直到追平服务端最新（单页不足 100 条即结束），
+  // 避免原先一次最多拉 100 条导致积压消息遗漏。
+  let rounds = 0
+  while (rounds < 50) {
+    rounds++
+    const list = chat.messages[sessionId] || []
+    const afterId = list.length ? list[list.length - 1].id : undefined
+    const res = await api.listMessages(sessionId, { afterId, size: 100 })
+    if (res.code !== 200 || !res.data || !res.data.length) break
     res.data.forEach((item) => appendMessage(sessionId, item))
-    markCurrentRead(true)
+    if (res.data.length < 100) break
   }
+  markCurrentRead(true)
 }
 
 function sortSessions() {

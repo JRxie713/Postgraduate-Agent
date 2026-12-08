@@ -31,6 +31,7 @@ const groupName = ref('')
 const groupMembers = ref([])
 const creating = ref(false)
 const showMembers = ref(false)
+const composerRef = ref(null)
 
 const currentSession = computed(() =>
   chat.sessions.find((session) => session.id === chat.currentSessionId) || null)
@@ -83,7 +84,10 @@ async function createGroup() {
 }
 
 function onSendText(text) {
-  sendText(text)
+  // 仅发送成功才清空输入框；断线/被拒时保留文字，方便用户重发，避免内容丢失。
+  if (sendText(text)) {
+    composerRef.value && composerRef.value.clearText()
+  }
 }
 
 async function onSendFile(file) {
@@ -188,6 +192,7 @@ async function onAddMembers(memberIds) {
             @recall="onRecall"
           />
           <MessageComposer
+            ref="composerRef"
             :disabled="!chat.connected"
             :uploading="chat.uploading"
             @send-text="onSendText"
