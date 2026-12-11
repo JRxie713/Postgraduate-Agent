@@ -24,7 +24,8 @@
       <ComparePanel v-show="active === 'compare'" :user-id="userId" :preselect="compareTarget" />
       <PolicyPanel v-show="active === 'policy'" :user-id="userId" />
       <FocusPanel v-show="active === 'focus'" :user-id="userId" />
-      <HeatPanel v-show="active === 'heat'" :admin-mode="adminMode" />
+      <HeatPanel v-show="active === 'heat'" :admin-mode="adminMode" @open-pipeline="switchTab('pipeline')" />
+      <PipelinePanel v-show="active === 'pipeline'" />
     </main>
   </div>
 </template>
@@ -36,6 +37,7 @@ import ComparePanel from './panels/ComparePanel.vue'
 import PolicyPanel from './panels/PolicyPanel.vue'
 import FocusPanel from './panels/FocusPanel.vue'
 import HeatPanel from './panels/HeatPanel.vue'
+import PipelinePanel from './panels/PipelinePanel.vue'
 import { trackStayOnLeave } from './track'
 
 const props = defineProps({
@@ -50,7 +52,9 @@ const tabs = [
   { key: 'compare', label: '院校对比' },
   { key: 'policy', label: '政策订阅' },
   { key: 'focus', label: '院校关注' },
-  { key: 'heat', label: '热度看板' }
+  { key: 'heat', label: '热度看板' },
+  // 放在最后而不是新开菜单：它解释的是热度数据「怎么算出来的」，属于择校的一部分
+  { key: 'pipeline', label: '运行链路' }
 ]
 
 const active = ref(props.initialTab || 'recommend')

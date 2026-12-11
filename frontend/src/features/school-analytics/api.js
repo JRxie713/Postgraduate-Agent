@@ -50,3 +50,24 @@ export const eventLogConfig = () => request('/school/event-log-config')
 
 export const updateEventLogConfig = (body) =>
   request('/school/event-log-config', { method: 'PUT', body })
+
+/* ================= 运行链路（双引擎 + 日志） ================= */
+
+/** 链路总览：Kafka、Spring 微批、Flink 作业、日志缓冲 */
+export const pipelineStatus = () => request('/school/pipeline/status')
+
+/** Flink 最近窗口结果，按时间倒序 */
+export const flinkWindows = (limit = 5) =>
+  request(`/school/pipeline/windows?limit=${limit}`)
+
+/** 内存缓冲里的结构化日志，可过滤事件类型与级别 */
+export const pipelineLogs = ({ limit = 120, eventType = '', level = '' } = {}) => {
+  const query = new URLSearchParams({ limit: String(limit) })
+  if (eventType) {
+    query.set('eventType', eventType)
+  }
+  if (level) {
+    query.set('level', level)
+  }
+  return request(`/school/pipeline/logs?${query.toString()}`)
+}

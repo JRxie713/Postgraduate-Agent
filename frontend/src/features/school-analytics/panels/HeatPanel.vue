@@ -10,7 +10,11 @@
               : '按浏览、收藏、对比、停留等行为实时聚合，每 5 秒刷新一批；下拉可选择院校查看分钟趋势。' }}
           </p>
         </div>
-        <button class="sa-btn" @click="refresh">刷新</button>
+        <div class="sa-head-actions">
+          <!-- 入口放在「数据从哪来」旁边，而不是新开菜单，避免成为孤立的运维页 -->
+          <button class="sa-btn sa-btn-ghost" @click="$emit('pipeline')">运行链路</button>
+          <button class="sa-btn" @click="refresh">刷新</button>
+        </div>
       </div>
 
       <div v-if="adminMode" class="sa-runtime">
@@ -18,6 +22,7 @@
         <span>消费组：<b>{{ runtime.consumerGroup || 'school-analytics-stream' }}</b></span>
         <span>已消费事件：<b>{{ runtime.consumedTotal ?? 0 }}</b></span>
         <span class="sa-pulse">5s 微批聚合</span>
+        <button class="sa-link" @click="$emit('pipeline')">Flink 旁路与实时日志 →</button>
       </div>
 
       <div class="sa-heat-grid">
@@ -137,6 +142,9 @@ const props = defineProps({
   // 埋点开关、Kafka 链路状态属于运维配置，只给管理员看；普通学生页面不展示
   adminMode: { type: Boolean, default: false }
 })
+
+const emit = defineEmits(['pipeline'])
+void emit
 
 const ranking = ref([])
 const regions = ref([])
@@ -291,6 +299,32 @@ async function save(row) {
 .sa-stamp {
   font-size: 12px;
   color: #067647;
+}
+.sa-head-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+/* 次要按钮：不抢「刷新」的视觉权重 */
+.sa-btn-ghost {
+  background: #fff;
+  border-color: transparent;
+  color: var(--color-primary);
+}
+.sa-btn-ghost:hover {
+  background: var(--color-primary-soft);
+}
+.sa-link {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.sa-link:hover {
+  text-decoration: underline;
 }
 .sa-btn {
   height: 30px;
