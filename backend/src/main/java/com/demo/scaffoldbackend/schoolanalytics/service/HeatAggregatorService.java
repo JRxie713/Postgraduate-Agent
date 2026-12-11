@@ -81,6 +81,15 @@ public class HeatAggregatorService {
     /** 已消费事件总数，供健康检查与演示观察 */
     private final AtomicLong consumedTotal = new AtomicLong();
 
+    /** 最近一次成功刷出的时间戳（毫秒），0 表示还没刷出过；供「运行链路」页面做双引擎对比 */
+    private volatile long lastFlushAt = 0L;
+
+    /** 最近一次刷出的院校数 */
+    private volatile int lastFlushSchools = 0;
+
+    /** 最近一次刷出的事件条数 */
+    private volatile int lastFlushEvents = 0;
+
     public HeatAggregatorService(StringRedisTemplate redis,
                                  SchoolHeatStatMapper heatStatMapper,
                                  SchoolBehaviorEventMapper behaviorMapper,
@@ -159,6 +168,21 @@ public class HeatAggregatorService {
         return consumedTotal.get();
     }
 
+    /** 最近一次成功刷出的时间戳（毫秒），0 表示还没刷出过 */
+    public long lastFlushAt() {
+        return lastFlushAt;
+    }
+
+    /** 最近一次刷出的院校数 */
+    public int lastFlushSchools() {
+        return lastFlushSchools;
+    }
+
+    /** 最近一次刷出的事件条数 */
+    public int lastFlushEvents() {
+        return lastFlushEvents;
+    }
+
     private void flushInternal() {
         Batch batch = drain();
         if (batch.isEmpty()) {
@@ -200,6 +224,11 @@ public class HeatAggregatorService {
             log.error("用户画像刷出失败，已放回内存等待重试（位点已提交，崩溃后需由事件表重算）：{}",
                     e.getMessage(), e);
         }
+
+        // 5) 记录本次刷出指标，供「运行链路」页面和 Flink 作业做双引擎对比
+        lastFlushAt = System.currentTimeMillis();
+        lastFlushSchools = batch.schools.size();
+        lastFlushEvents = batch.events.size();
 
         log.info("热度窗口已刷出：院校 {} 个窗口，事件 {} 条，累计消费 {} 条",
                 batch.schools.size(), batch.events.size(), consumedTotal.get());

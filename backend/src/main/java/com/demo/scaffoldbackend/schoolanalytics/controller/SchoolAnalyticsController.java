@@ -81,7 +81,7 @@ public class SchoolAnalyticsController {
         dto.setUserId(CurrentUser.resolve(dto.getUserId()));
         return Result.success(recommendService.compare(dto));
     }
-
+/*接口接收post请求 */
     /** 前端埋点上报：浏览、搜索、收藏、取消收藏、对比、政策点击、停留 */
     @PostMapping("/events")
     public Result<EventIngestVO> events(@Valid @RequestBody SchoolBehaviorEventDTO dto) {
