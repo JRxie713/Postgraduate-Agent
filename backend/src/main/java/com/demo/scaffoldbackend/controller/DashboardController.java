@@ -1,6 +1,7 @@
 package com.demo.scaffoldbackend.controller;
 
 import com.demo.scaffoldbackend.common.result.Result;
+import com.demo.scaffoldbackend.learning.LearningStatisticsService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -10,7 +11,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -22,13 +22,20 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/api/dashboard")
 public class DashboardController {
+
     private static final String PREFIX = "postgraduate:";
     private final JdbcTemplate jdbc;
     private final StringRedisTemplate redis;
+    private final LearningStatisticsService learningStatistics;
 
-    public DashboardController(JdbcTemplate jdbc, StringRedisTemplate redis) {
+    public DashboardController(
+        JdbcTemplate jdbc,
+        StringRedisTemplate redis,
+        LearningStatisticsService learningStatistics
+    ) {
         this.jdbc = jdbc;
         this.redis = redis;
+        this.learningStatistics = learningStatistics;
     }
 
     /**
@@ -39,8 +46,11 @@ public class DashboardController {
     @GetMapping("/summary")
     @PreAuthorize("hasAnyRole('ADMIN','STUDENT')")
     public Result<Map<String, Object>> summary() {
-        boolean student = SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_STUDENT".equals(authority.getAuthority()));
+        boolean student = SecurityContextHolder.getContext()
+            .getAuthentication()
+            .getAuthorities()
+            .stream()
+            .anyMatch(authority -> "ROLE_STUDENT".equals(authority.getAuthority()));
         if (student) {
             return Result.success(studentSummary(currentUserId()));
         }
@@ -58,10 +68,22 @@ public class DashboardController {
     private Map<String, Object> studentSummary(Integer userId) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("scope", "STUDENT");
-        data.put("todayMinutes", number("select coalesce(sum(duration), 0) from learning_log where user_id=? and date(log_date)=curdate()", userId));
+        data.put("todayMinutes", learningStatistics.todaySeconds(userId) / 60);
         Map<String, Object> tasks = new LinkedHashMap<>();
-        tasks.put("done", number("select count(*) from plan_task t join study_plan p on t.plan_id=p.id where p.user_id=? and t.task_status='DONE'", userId));
-        tasks.put("todo", number("select count(*) from plan_task t join study_plan p on t.plan_id=p.id where p.user_id=? and t.task_status='TODO'", userId));
+        tasks.put(
+            "done",
+            number(
+                "select count(*) from plan_task t join study_plan p on t.plan_id=p.id where p.user_id=? and t.task_status='DONE'",
+                userId
+            )
+        );
+        tasks.put(
+            "todo",
+            number(
+                "select count(*) from plan_task t join study_plan p on t.plan_id=p.id where p.user_id=? and t.task_status='TODO'",
+                userId
+            )
+        );
         data.put("tasks", tasks);
         data.put("schools", schoolHot(5).getData());
         return data;
@@ -73,8 +95,11 @@ public class DashboardController {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("totalUsers", count("select count(*) from user"));
         data.put("todayActive", redis.opsForSet().size(activeKey(LocalDate.now())));
-        data.put("todayMinutes", number("select coalesce(sum(duration), 0) from learning_log where date(log_date)=curdate()"));
-        data.put("todayTasks", number("select count(*) from plan_task where task_status='DONE' and date(update_time)=curdate()"));
+        data.put("todayMinutes", learningStatistics.todaySeconds(null) / 60);
+        data.put(
+            "todayTasks",
+            number("select count(*) from plan_task where task_status='DONE' and date(update_time)=curdate()")
+        );
         return Result.success(data);
     }
 
@@ -85,8 +110,14 @@ public class DashboardController {
         List<Map<String, Object>> result = new ArrayList<>();
         for (int i = safeDays - 1; i >= 0; i--) {
             LocalDate date = LocalDate.now().minusDays(i);
-            result.add(Map.of("date", date.format(DateTimeFormatter.ofPattern("MM-dd")),
-                    "active", Optional.ofNullable(redis.opsForSet().size(activeKey(date))).orElse(0L)));
+            result.add(
+                Map.of(
+                    "date",
+                    date.format(DateTimeFormatter.ofPattern("MM-dd")),
+                    "active",
+                    Optional.ofNullable(redis.opsForSet().size(activeKey(date))).orElse(0L)
+                )
+            );
         }
         return Result.success(result);
     }
@@ -94,9 +125,13 @@ public class DashboardController {
     @GetMapping("/subject-hours")
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Map<String, Object>> subjectHours() {
-        Map<Object, Object> values = redis.opsForHash().entries(PREFIX + "metrics:subject:" + LocalDate.now());
         Map<String, Object> result = new LinkedHashMap<>();
-        values.forEach((key, value) -> result.put(String.valueOf(key), value));
+        jdbc.queryForList(
+            "select case when subject='' then '未分类' else subject end as subject, sum(seconds) as seconds from study_segment where study_date=? group by subject",
+            com.demo.scaffoldbackend.learning.StudyTime.today()
+        ).forEach(row ->
+            result.put(String.valueOf(row.get("subject")), ((Number) row.get("seconds")).longValue() / 60)
+        );
         return Result.success(result);
     }
 
@@ -114,18 +149,23 @@ public class DashboardController {
     public Result<List<Map<String, Object>>> schoolHot(@RequestParam(defaultValue = "5") int limit) {
         int safeLimit = Math.min(Math.max(limit, 1), 20);
         List<Map<String, Object>> result = Optional.ofNullable(
-                        redis.opsForZSet().reverseRangeWithScores(PREFIX + "school:hot", 0, safeLimit - 1))
-                .orElse(Set.of()).stream()
-                .map(item -> Map.<String, Object>of("name", item.getValue(), "heat", item.getScore().longValue()))
-                .collect(Collectors.toList());
+            redis.opsForZSet().reverseRangeWithScores(PREFIX + "school:hot", 0, safeLimit - 1)
+        )
+            .orElse(Set.of())
+            .stream()
+            .map(item -> Map.<String, Object>of("name", item.getValue(), "heat", item.getScore().longValue()))
+            .collect(Collectors.toList());
         return Result.success(result);
     }
 
     @GetMapping("/activities")
     @PreAuthorize("hasRole('ADMIN')")
     public Result<List<String>> activities(@RequestParam(defaultValue = "10") int limit) {
-        return Result.success(Optional.ofNullable(redis.opsForList().range(PREFIX + "activity", 0,
-                Math.min(Math.max(limit, 1), 50) - 1)).orElse(List.of()));
+        return Result.success(
+            Optional.ofNullable(
+                redis.opsForList().range(PREFIX + "activity", 0, Math.min(Math.max(limit, 1), 50) - 1)
+            ).orElse(List.of())
+        );
     }
 
     private String activeKey(LocalDate date) {

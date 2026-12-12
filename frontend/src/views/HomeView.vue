@@ -7,9 +7,6 @@ import AssistantPage from '../features/assistant/AssistantPage.vue'
 import PracticeView from '../features/practice/PracticeView.vue'
 import { chat, connect as connectChat, disconnect as disconnectChat } from '../chat/store'
 import {
-  checkin,
-  checkinOverview,
-  checkinRank,
   createPlan,
   createPlanTask,
   createPolicy,
@@ -21,6 +18,7 @@ import {
 } from '../api/study'
 import { REFRESH_KEY, TOKEN_KEY } from '../api/http'
 import DashboardPanel from './DashboardPanel.vue'
+import LearningCenter from '../features/learning/LearningCenter.vue'
 import MockExamHome from '../features/mock-exam/MockExamHome.vue'
 import SchoolAnalyticsPage from '../features/school-analytics/SchoolAnalyticsPage.vue'
 import SearchPage from '../features/search/SearchPage.vue'
@@ -42,7 +40,6 @@ const tab = ref('plan')
 const user = ref(null)
 const message = ref('')
 const planSuccessMessage = ref('')
-const checkinMessage = ref('')
 
 // 面包屑：当前模块标题，告诉用户自己在哪里（导航原则）
 const TAB_TITLES = {
@@ -51,7 +48,7 @@ const TAB_TITLES = {
   practice: '日常练习',
   interview: '复试面试',
   chat: '实时消息',
-  checkin: '学习打卡',
+  checkin: '学习中心',
   policy: '政策资讯',
   search: '全文搜索',
   mock: '独立模考',
@@ -60,7 +57,7 @@ const TAB_TITLES = {
   rbac: '权限组',
   dashboard: '数据大屏'
 }
-const currentTitle = computed(() => TAB_TITLES[tab.value] || '工作台')
+const currentTitle = computed(() => tab.value === 'dashboard' && isStudent.value ? '学习中心' : TAB_TITLES[tab.value] || '工作台')
 
 // ===== 布局：侧栏折叠（记忆到本地） =====
 const sidebarCollapsed = ref(localStorage.getItem('ui:sidebarCollapsed') === '1')
@@ -175,13 +172,6 @@ const policyPageItems = computed(() => {
   return items
 })
 
-// ===== 学习打卡（Redis + Kafka）=====
-const overview = ref(null)
-const streakRank = ref([])
-const todayRank = ref([])
-const checkinForm = ref({ minutes: 30, subject: '' })
-const checkinLoading = ref(false)
-
 // ===== 用户管理（管理员） =====
 const users = ref([])
 const userLoading = ref(false)
@@ -293,7 +283,7 @@ async function submitPlan() {
     } else {
       modalError.value = data.message || '创建失败，请稍后再试'
     }
-  } catch (error) {
+  } catch {
     modalError.value = '网络异常，计划没有保存成功'
   } finally {
     saving.value = false
@@ -383,46 +373,6 @@ function syncPolicyPageSize(reload = true) {
     policyPageSize.value = nextSize
     policyPage.value = 1
     if (reload) loadPolicies()
-  }
-}
-
-// ===== 学习打卡 =====
-async function loadCheckinOverview() {
-  if (!user.value || !user.value.id) return
-  const data = await checkinOverview(user.value.id)
-  if (data.code === 200) overview.value = data.data
-}
-
-async function loadCheckinRanks() {
-  const [s, t] = await Promise.all([checkinRank('streak'), checkinRank('today')])
-  if (s.code === 200) streakRank.value = s.data || []
-  if (t.code === 200) todayRank.value = t.data || []
-}
-
-async function submitCheckin() {
-  if (checkinLoading.value) return
-  // 登录态失效时 user 为 null，先拦住空指针，给出明确提示
-  if (!user.value || user.value.id == null) {
-    checkinMessage.value = '登录状态已失效，请重新登录后再打卡'
-    return
-  }
-  checkinMessage.value = ''
-  checkinLoading.value = true
-  try {
-    const minutes = Number(checkinForm.value.minutes)
-    const data = await checkin({
-      userId: user.value.id,
-      minutes,
-      subject: checkinForm.value.subject.trim()
-    })
-    if (data.code === 200) {
-      checkinMessage.value = `打卡成功：今日 ${data.data.minutesToday} 分钟，已连续 ${data.data.streak} 天`
-      await Promise.all([loadCheckinOverview(), loadCheckinRanks()])
-    } else {
-      checkinMessage.value = data.message || '打卡失败'
-    }
-  } finally {
-    checkinLoading.value = false
   }
 }
 
@@ -669,7 +619,6 @@ onMounted(async () => {
   await Promise.all(isAdmin.value ? [loadPolicies()] : [loadPlans(), loadPolicies()])
   if (canViewUsers.value) await loadUsers()
   if (canManageRbac.value) await loadRbac()
-  await Promise.all([loadCheckinOverview(), loadCheckinRanks()])
 })
 
 onUnmounted(() => {
@@ -732,6 +681,25 @@ onUnmounted(() => {
             <p class="sub">今天也把计划往前推一点</p>
           </div>
         </div>
+
+        <button
+          v-if="isStudent"
+          :class="['plan-entry', { active: tab === 'checkin' }]"
+          type="button"
+          title="学习中心"
+          @click="tab = 'checkin'"
+        >
+          <span class="plan-entry-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="4" />
+              <path d="M7 16v-4m5 4V8m5 8v-6" />
+            </svg>
+          </span>
+          <span class="plan-entry-text">
+            <span class="plan-entry-title">学习中心</span>
+            <span class="plan-entry-desc">看投入 · 见成果</span>
+          </span>
+        </button>
 
         <button
           v-if="!isAdmin"
@@ -840,11 +808,6 @@ onUnmounted(() => {
               </span>
               <span class="nav-desc">导师私聊 / 自习室</span>
             </button>
-            <button :class="['nav-item', 'nav-item-sub', { active: tab === 'checkin' }]" type="button" @click="tab = 'checkin'">
-              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4"/></svg></span>
-              <span class="nav-title">学习打卡</span>
-              <span class="nav-desc">时长 / 连续天数 / 榜单</span>
-            </button>
             <button :class="['nav-item', 'nav-item-sub', { active: tab === 'policy' }]" type="button" @click="tab = 'policy'">
               <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
               <span class="nav-title">政策资讯</span>
@@ -874,7 +837,7 @@ onUnmounted(() => {
               <span class="nav-desc">模块 / 方法授权</span>
             </button>
             <button
-              v-if="isAdmin || isStudent"
+              v-if="isAdmin"
               :class="['nav-item', 'nav-item-sub', { active: tab === 'dashboard' }]"
               type="button"
               @click="tab = 'dashboard'"
@@ -1062,72 +1025,10 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <!-- 学习打卡（Redis + Kafka） -->
-        <section v-else-if="tab === 'checkin'">
-          <p v-if="checkinMessage" class="message">{{ checkinMessage }}</p>
-          <div class="panel-head">
-            <h2>学习打卡</h2>
-            <span class="hint">Redis 实时计数 · Kafka 异步累计历史时长</span>
-          </div>
-
-          <div class="checkin-cards">
-            <div class="checkin-card">
-              <p class="checkin-num">{{ overview?.minutesToday ?? 0 }}</p>
-              <p class="checkin-label">今日学习（分钟）</p>
-            </div>
-            <div class="checkin-card">
-              <p class="checkin-num">{{ overview?.streak ?? 0 }}</p>
-              <p class="checkin-label">连续打卡（天）</p>
-            </div>
-            <div class="checkin-card">
-              <p class="checkin-num">{{ overview?.totalMinutes ?? 0 }}</p>
-              <p class="checkin-label">历史总时长（分钟）</p>
-            </div>
-            <div class="checkin-card">
-              <p class="checkin-num">{{ overview?.rank ?? '—' }}</p>
-              <p class="checkin-label">当前名次</p>
-            </div>
-          </div>
-
-          <form class="create-plan checkin-form" @submit.prevent="submitCheckin">
-            <label>
-              <span>学习分钟数</span>
-              <input v-model.number="checkinForm.minutes" type="number" min="1" max="1440" />
-            </label>
-            <label>
-              <span>科目（可选）</span>
-              <input v-model="checkinForm.subject" type="text" placeholder="数学 / 英语…" />
-            </label>
-            <button type="submit" :disabled="checkinLoading">
-              {{ checkinLoading ? '提交中…' : '打卡' }}
-            </button>
-          </form>
-
-          <div class="checkin-ranks">
-            <article class="rank-card">
-              <h3>连续打卡榜</h3>
-              <ul>
-                <li v-for="item in streakRank" :key="'s-' + item.userId">
-                  <span class="rank-no">{{ item.rank }}</span>
-                  <span>用户 {{ item.userId }}</span>
-                  <span class="rank-score">{{ item.score }} 天</span>
-                </li>
-                <li v-if="!streakRank.length" class="empty-line">暂无数据</li>
-              </ul>
-            </article>
-            <article class="rank-card">
-              <h3>今日时长榜</h3>
-              <ul>
-                <li v-for="item in todayRank" :key="'t-' + item.userId">
-                  <span class="rank-no">{{ item.rank }}</span>
-                  <span>用户 {{ item.userId }}</span>
-                  <span class="rank-score">{{ item.score }} 分钟</span>
-                </li>
-                <li v-if="!todayRank.length" class="empty-line">暂无数据</li>
-              </ul>
-            </article>
-          </div>
-        </section>
+        <LearningCenter
+          v-else-if="(tab === 'checkin' || tab === 'dashboard') && isStudent"
+          @navigate="tab = $event"
+        />
 
         <!-- 智能择校：冲稳保推荐、院校对比、政策订阅、院校关注与埋点实时热度 -->
         <section v-else-if="tab === 'schoolAnalytics'" class="school-analytics-section">
@@ -1399,11 +1300,11 @@ onUnmounted(() => {
 
         <!-- 独立模考 -->
         <section v-else-if="tab === 'mock'">
-          <MockExamHome />
+          <MockExamHome :track-study="isStudent" />
         </section>
 
         <!-- 数据大屏：管理员查看平台指标，学生仅查看本人学习数据 -->
-        <DashboardPanel v-else-if="tab === 'dashboard' && (isAdmin || isStudent)" :is-admin="isAdmin" />
+        <DashboardPanel v-else-if="tab === 'dashboard' && isAdmin" :is-admin="isAdmin" />
 
         <!-- 全文搜索（成员 1：联想提示 / 关键词高亮 / 错别字纠错 / 语义搜索） -->
         <section v-else-if="tab === 'search'">
@@ -2755,76 +2656,6 @@ onUnmounted(() => {
   margin-bottom: 14px;
 }
 
-/* 学习打卡 */
-.checkin-cards {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.checkin-card {
-  padding: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  text-align: center;
-}
-.checkin-num {
-  margin: 0 0 6px;
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--color-primary);
-}
-.checkin-label {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-.checkin-form {
-  margin-bottom: 16px;
-}
-.checkin-ranks {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-.rank-card {
-  padding: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-}
-.rank-card h3 {
-  margin: 0 0 12px;
-  font-size: 15px;
-  color: var(--color-text);
-}
-.rank-card ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 8px;
-}
-.rank-card li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--color-text);
-}
-.rank-no {
-  width: 22px;
-  color: var(--color-text-muted);
-}
-.rank-score {
-  margin-left: auto;
-  color: var(--color-primary);
-}
-.empty-line {
-  color: var(--color-text-faint);
-  font-size: 13px;
-}
 .user-form {
   margin-bottom: 6px;
 }

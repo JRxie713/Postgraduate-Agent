@@ -14,6 +14,7 @@ import {
   deleteWrongQuestion
 } from '../../api/practice'
 import { TOKEN_KEY } from '../../api/http'
+import StudyTimer from '../learning/StudyTimer.vue'
 
 const hasToken = ref(Boolean(localStorage.getItem(TOKEN_KEY)))
 const tab = ref('daily')
@@ -338,6 +339,12 @@ onMounted(() => {
 
 <template>
   <div class="practice">
+    <StudyTimer
+      v-if="hasToken && (current || (tab === 'daily' && daily && !daily.finished))"
+      source="PRACTICE"
+      :subject="current?.examSubject || dailyCurrent?.examSubject || ''"
+      automatic
+    />
     <header class="hero">
       <div class="hero-text">
         <h1>刷题训练与错题本</h1>

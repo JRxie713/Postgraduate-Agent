@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import StudyTimer from '../features/learning/StudyTimer.vue'
 import {
   abandonInterview,
   finishInterview,
@@ -123,7 +124,7 @@ async function loadInterviewConfig() {
       // 配置返回较晚时，按新上限重新计算剩余时间
       if (session.value && session.value.status === 'ongoing') startCountdown()
     }
-  } catch (e) {
+  } catch {
     // 配置读取失败时保持默认 60 分钟，不阻塞答题
   }
 }
@@ -512,7 +513,7 @@ async function pollUnreadReports() {
     }
     unreadReports.value = list
     unreadOpen.value = true
-  } catch (e) {
+  } catch {
     // 提醒失败不影响面试主流程
   }
 }
@@ -594,6 +595,16 @@ function switchSub(name) {
 
 <template>
   <section class="interview">
+    <StudyTimer
+      v-if="session && subTab === 'train'"
+      :key="session.id"
+      source="INTERVIEW"
+      :business-id="session.id"
+      :subject="session.major || '复试训练'"
+      :enabled="session.status === 'ongoing'"
+      :stop="session.status !== 'ongoing'"
+      automatic
+    />
     <div class="panel-head">
       <h2>复试 AI 训练</h2>
     </div>

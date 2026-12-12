@@ -15,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 import java.util.List;
 
 /**
@@ -36,7 +35,7 @@ public class StudyCheckinController {
     /** 每日学习打卡（Redis 实时计数 + 投递 Kafka 事件异步聚合） */
     @PostMapping
     public Result<StudyCheckinVO> checkIn(@Valid @RequestBody StudyCheckinDTO dto) {
-        return Result.success(studyCheckinService.checkIn(dto));
+        return Result.error(410, "手填时长打卡已停用，请在学习中心使用学习计时");
     }
 
     /** 查询个人学习概览（Hash 缓存读穿透） */

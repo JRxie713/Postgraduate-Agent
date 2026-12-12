@@ -4,6 +4,8 @@ import PaperList from './components/PaperList.vue'
 import ExamTaking from './components/ExamTaking.vue'
 import ExamReport from './components/ExamReport.vue'
 import ExamHistory from './components/ExamHistory.vue'
+defineProps({ trackStudy: { type: Boolean, default: true } })
+
 
 const view = ref('list')
 const currentExam = ref(null)
@@ -59,6 +61,7 @@ function backToList() {
     <ExamTaking
       v-else-if="view === 'taking' && currentExam"
       :exam="currentExam"
+      :track-study="trackStudy"
       @submitted="handleSubmitted"
       @exit="backToList"
     />

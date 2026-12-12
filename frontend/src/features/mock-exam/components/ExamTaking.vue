@@ -2,8 +2,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { saveMockAnswer, submitMockExam, uploadSubjective } from '../api'
 import SubmitConfirmDialog from './SubmitConfirmDialog.vue'
+import StudyTimer from '../../learning/StudyTimer.vue'
 
 const props = defineProps({
+  trackStudy: { type: Boolean, default: true },
   exam: { type: Object, required: true }
 })
 
@@ -18,6 +20,7 @@ const uploading = ref({})
 const filePreviews = ref({})
 const showConfirm = ref(false)
 const submitting = ref(false)
+const studyStopped = ref(false)
 const now = ref(Date.now())
 
 const deadline = Number(props.exam.deadlineEpochMillis || 0)
@@ -193,6 +196,7 @@ function requestSubmit() {
 async function doSubmit() {
   if (submitting.value) return
   submitting.value = true
+  studyStopped.value = true
   try {
     const res = await submitMockExam(props.exam.examId)
     if (res.code === 200) {
@@ -200,6 +204,7 @@ async function doSubmit() {
       emit('submitted', props.exam.examId)
     } else {
       message.value = res.message || '交卷失败，请重试'
+      studyStopped.value = false
       showConfirm.value = false
     }
   } finally {
@@ -233,6 +238,15 @@ onUnmounted(() => {
 
 <template>
   <section class="taking">
+    <StudyTimer
+      v-if="trackStudy"
+      source="MOCK"
+      :business-id="exam.examId"
+      :subject="exam.examSubject || '综合'"
+      automatic
+      silent
+      :stop="studyStopped"
+    />
     <div class="exam-bar">
       <div>
         <h2>{{ exam.paperName }}</h2>
