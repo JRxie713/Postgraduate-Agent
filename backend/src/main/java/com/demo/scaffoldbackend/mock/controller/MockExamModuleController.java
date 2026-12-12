@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-
 import java.util.List;
 
 /**
@@ -34,9 +33,14 @@ import java.util.List;
 public class MockExamModuleController {
 
     private final MockExamService mockExamService;
+    private final com.demo.scaffoldbackend.learning.LearningSessionService learningSessions;
 
-    public MockExamModuleController(MockExamService mockExamService) {
+    public MockExamModuleController(
+        MockExamService mockExamService,
+        com.demo.scaffoldbackend.learning.LearningSessionService learningSessions
+    ) {
         this.mockExamService = mockExamService;
+        this.learningSessions = learningSessions;
     }
 
     /** 模考试卷列表 */
@@ -59,17 +63,21 @@ public class MockExamModuleController {
 
     /** 主观题上传：文字或图片；图片自动 OCR，未配置 OCR 时保留图片并提示补充文字 */
     @PostMapping(value = "/exams/{id}/subjective-upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Result<MockSubjectiveUploadVO> subjectiveUpload(@PathVariable Integer id,
-                                                           @RequestParam Integer questionId,
-                                                           @RequestParam(required = false) String text,
-                                                           @RequestParam(required = false) MultipartFile file) {
-        return Result.success(mockExamService.uploadSubjective(
-                id, questionId, text, file, MockAuthUtil.currentUserId()));
+    public Result<MockSubjectiveUploadVO> subjectiveUpload(
+        @PathVariable Integer id,
+        @RequestParam Integer questionId,
+        @RequestParam(required = false) String text,
+        @RequestParam(required = false) MultipartFile file
+    ) {
+        return Result.success(
+            mockExamService.uploadSubjective(id, questionId, text, file, MockAuthUtil.currentUserId())
+        );
     }
 
     /** 交卷：客观题自动判分，主观题 AI/规则评分并汇总总分 */
     @PostMapping("/exams/{id}/submit")
     public Result<MockReportVO> submit(@PathVariable Integer id) {
+        learningSessions.finishBusiness(MockAuthUtil.currentUserId(), "MOCK", id);
         return Result.success(mockExamService.submit(id, MockAuthUtil.currentUserId()));
     }
 

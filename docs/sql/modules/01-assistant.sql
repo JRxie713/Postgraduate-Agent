@@ -1,9 +1,12 @@
 USE kaoyan;
+-- 用户设置	用户编号、助教模式、自动朗读设置等
 CREATE TABLE IF NOT EXISTS assistant_preference (
   id BIGINT NOT NULL AUTO_INCREMENT, user_id INT NOT NULL, mode VARCHAR(32) NOT NULL DEFAULT 'TOP_STUDENT', auto_read TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id), UNIQUE KEY uk_assistant_preference_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- assistant_session	会话编号、所属用户、模式、标题、时间
 CREATE TABLE IF NOT EXISTS assistant_session (
   id BIGINT NOT NULL AUTO_INCREMENT, user_id INT NOT NULL, mode VARCHAR(32) NOT NULL DEFAULT 'TOP_STUDENT', title VARCHAR(128) NOT NULL, last_message_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id), KEY idx_assistant_session_user_mode_time (user_id, mode, last_message_at)
@@ -36,7 +39,13 @@ SET @assistant_add_mode_index_sql = IF(
 PREPARE assistant_add_mode_index_stmt FROM @assistant_add_mode_index_sql;
 EXECUTE assistant_add_mode_index_stmt;
 DEALLOCATE PREPARE assistant_add_mode_index_stmt;
+
+-- assistant_message  所属会话、角色、内容、创建时间
 CREATE TABLE IF NOT EXISTS assistant_message (
   id BIGINT NOT NULL AUTO_INCREMENT, session_id BIGINT NOT NULL, role VARCHAR(16) NOT NULL, content TEXT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id), KEY idx_assistant_message_session_time (session_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+select * from assistant_preference;
+select * from assistant_session;
+select * from assistant_message;

@@ -6,7 +6,7 @@ export const REFRESH_KEY = 'refreshToken'
 /**
  * 统一请求封装：自动携带 Bearer 令牌，统一解析 Result 结构
  */
-export async function request(path, { method = 'GET', body, auth = true } = {}) {
+export async function request(path, { method = 'GET', body, auth = true, keepalive = false } = {}) {
   const headers = {}
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -20,16 +20,17 @@ export async function request(path, { method = 'GET', body, auth = true } = {}) 
   try {
     res = await fetch(BASE + path, {
       method,
+      keepalive,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined
     })
-  } catch (e) {
+  } catch {
     return { code: 0, message: '无法连接后端服务，请确认 8080 端口已启动' }
   }
 
   try {
     return await res.json()
-  } catch (e) {
+  } catch {
     return { code: res.status, message: `请求失败（HTTP ${res.status}）` }
   }
 }

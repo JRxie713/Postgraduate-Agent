@@ -18,7 +18,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
-
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +34,7 @@ import java.util.Map;
 public class InterviewController {
 
     private final InterviewService interviewService;
+    private final com.demo.scaffoldbackend.learning.LearningSessionService learningSessions;
 
     /** 单场面试最长时长（分钟），与 Quartz 自动放弃共用同一个配置项 */
     @Value("${interview.reminder.max-session-minutes:60}")
@@ -77,6 +77,11 @@ public class InterviewController {
     /** 放弃一场进行中的面试 */
     @PostMapping("/sessions/{id}/abandon")
     public Result<Void> abandon(@PathVariable Integer id) {
+        learningSessions.finishBusiness(
+            com.demo.scaffoldbackend.mock.support.MockAuthUtil.currentUserId(),
+            "INTERVIEW",
+            id
+        );
         interviewService.abandonSession(id);
         return Result.success(null);
     }
@@ -108,16 +113,14 @@ public class InterviewController {
 
     /** 提交本轮回答（返回 AI 点评与评分） */
     @PostMapping("/sessions/{id}/answers")
-    public Result<InterviewTurnVO> submitAnswer(@PathVariable Integer id,
-                                                @Valid @RequestBody AnswerInterviewDTO dto) {
+    public Result<InterviewTurnVO> submitAnswer(@PathVariable Integer id, @Valid @RequestBody AnswerInterviewDTO dto) {
         dto.setSessionId(id);
         return Result.success(interviewService.submitAnswer(id, dto));
     }
 
     /** 基于某轮回答生成压力追问 */
     @PostMapping("/sessions/{id}/follow-up")
-    public Result<InterviewTurnVO> followUp(@PathVariable Integer id,
-                                            @Valid @RequestBody FollowUpDTO dto) {
+    public Result<InterviewTurnVO> followUp(@PathVariable Integer id, @Valid @RequestBody FollowUpDTO dto) {
         dto.setSessionId(id);
         return Result.success(interviewService.generateFollowUp(id, dto));
     }
@@ -125,6 +128,11 @@ public class InterviewController {
     /** 结束面试并生成五维报告 */
     @PostMapping("/sessions/{id}/finish")
     public Result<FinalInterviewReportVO> finish(@PathVariable Integer id) {
+        learningSessions.finishBusiness(
+            com.demo.scaffoldbackend.mock.support.MockAuthUtil.currentUserId(),
+            "INTERVIEW",
+            id
+        );
         return Result.success(interviewService.finishSession(id));
     }
 
@@ -156,8 +164,10 @@ public class InterviewController {
 
     /** 分页查询复试训练记录列表 */
     @GetMapping
-    public Result<PageResult<InterviewRecordVO>> list(@RequestParam(defaultValue = "1") Integer page,
-                                                      @RequestParam(defaultValue = "10") Integer size) {
+    public Result<PageResult<InterviewRecordVO>> list(
+        @RequestParam(defaultValue = "1") Integer page,
+        @RequestParam(defaultValue = "10") Integer size
+    ) {
         return null;
     }
 
