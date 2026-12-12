@@ -95,11 +95,11 @@ public class PracticeQuestionSupport {
         if (!refKeys.isEmpty() && userKeys.equals(refKeys)) {
             return true;
         }
-        // 允许用户直接提交选项文本
-        if (!userKeys.isEmpty() && options != null) {
+        // 非选项键输入可按选项文本匹配；必须匹配完整标准答案，避免多选缺选被判对。
+        if (userKeys.isEmpty() && !refKeys.isEmpty() && options != null) {
             for (QuestionOptionVO option : options) {
                 if (normalize(option.getText()).equals(user)) {
-                    return refKeys.contains(normalize(option.getKey()));
+                    return refKeys.equals(letterKeys(normalize(option.getKey())));
                 }
             }
         }
