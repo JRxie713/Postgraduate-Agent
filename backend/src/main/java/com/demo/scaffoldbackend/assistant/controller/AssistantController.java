@@ -1,8 +1,14 @@
 package com.demo.scaffoldbackend.assistant.controller;
 
-import com.demo.scaffoldbackend.assistant.dto.*;
+import com.demo.scaffoldbackend.assistant.dto.AssistantMessageDTO;
+import com.demo.scaffoldbackend.assistant.dto.AssistantPreferenceDTO;
+import com.demo.scaffoldbackend.assistant.dto.AssistantSessionDTO;
 import com.demo.scaffoldbackend.assistant.service.AssistantService;
-import com.demo.scaffoldbackend.assistant.vo.*;
+import com.demo.scaffoldbackend.assistant.vo.AssistantMessageVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantPreferenceVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantReplyVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantSessionVO;
+import com.demo.scaffoldbackend.assistant.vo.EncouragementVO;
 import com.demo.scaffoldbackend.common.exception.BusinessException;
 import com.demo.scaffoldbackend.common.result.Result;
 import jakarta.validation.Valid;
@@ -16,7 +22,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
@@ -145,7 +158,9 @@ public class AssistantController {
 
     private Integer userId(Authentication a) {
         try {
-            if (a == null) throw new NumberFormatException();
+            if (a == null) {
+                throw new NumberFormatException();
+            }
             return Integer.valueOf(a.getName());
         } catch (NumberFormatException e) {
             throw new BusinessException(401, "未登录或令牌已失效");
@@ -153,7 +168,9 @@ public class AssistantController {
     }
 
     private void sendEvent(SseEmitter emitter, AtomicBoolean closed, String name, Object data) {
-        if (closed.get()) throw new CancellationException("客户端已断开");
+        if (closed.get()) {
+            throw new CancellationException("客户端已断开");
+        }
         try {
             emitter.send(SseEmitter.event().name(name).data(data));
         } catch (IOException | IllegalStateException e) {

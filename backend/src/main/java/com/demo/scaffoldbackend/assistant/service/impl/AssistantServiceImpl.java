@@ -3,11 +3,21 @@ package com.demo.scaffoldbackend.assistant.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.demo.scaffoldbackend.assistant.ai.AssistantAiResponse;
 import com.demo.scaffoldbackend.assistant.ai.AssistantAiService;
-import com.demo.scaffoldbackend.assistant.dto.*;
-import com.demo.scaffoldbackend.assistant.entity.*;
-import com.demo.scaffoldbackend.assistant.mapper.*;
+import com.demo.scaffoldbackend.assistant.dto.AssistantMessageDTO;
+import com.demo.scaffoldbackend.assistant.dto.AssistantPreferenceDTO;
+import com.demo.scaffoldbackend.assistant.dto.AssistantSessionDTO;
+import com.demo.scaffoldbackend.assistant.entity.AssistantMessage;
+import com.demo.scaffoldbackend.assistant.entity.AssistantPreference;
+import com.demo.scaffoldbackend.assistant.entity.AssistantSession;
+import com.demo.scaffoldbackend.assistant.mapper.AssistantMessageMapper;
+import com.demo.scaffoldbackend.assistant.mapper.AssistantPreferenceMapper;
+import com.demo.scaffoldbackend.assistant.mapper.AssistantSessionMapper;
 import com.demo.scaffoldbackend.assistant.service.AssistantService;
-import com.demo.scaffoldbackend.assistant.vo.*;
+import com.demo.scaffoldbackend.assistant.vo.AssistantMessageVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantPreferenceVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantReplyVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantSessionVO;
+import com.demo.scaffoldbackend.assistant.vo.EncouragementVO;
 import com.demo.scaffoldbackend.common.exception.BusinessException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -37,10 +47,14 @@ public class AssistantServiceImpl implements AssistantService {
     @Override
     @Transactional
     public AssistantPreferenceVO updatePreference(Integer userId, AssistantPreferenceDTO dto) {
-        if (!isMode(dto.getMode())) throw new BusinessException(400, "不支持的助教模式");
+        if (!isMode(dto.getMode())) {
+            throw new BusinessException(400, "不支持的助教模式");
+        }
         AssistantPreference preference = getOrCreatePreference(userId);
         preference.setMode(dto.getMode());
-        if (dto.getAutoRead() != null) preference.setAutoRead(dto.getAutoRead());
+        if (dto.getAutoRead() != null) {
+            preference.setAutoRead(dto.getAutoRead());
+        }
         preference.setUpdatedAt(LocalDateTime.now());
         preferenceMapper.updateById(preference);
         return preferenceVO(preference);
@@ -72,8 +86,12 @@ public class AssistantServiceImpl implements AssistantService {
     ) {
         AssistantSession session = requireSession(userId, sessionId);
         String title = dto.getTitle() == null ? "" : dto.getTitle().trim();
-        if (title.isEmpty()) throw new BusinessException(400, "会话名称不能为空");
-        if (title.length() > 128) throw new BusinessException(400, "会话名称不能超过128个字符");
+        if (title.isEmpty()) {
+            throw new BusinessException(400, "会话名称不能为空");
+        }
+        if (title.length() > 128) {
+            throw new BusinessException(400, "会话名称不能超过128个字符");
+        }
         session.setTitle(title);
         sessionMapper.updateById(session);
         return sessionVO(session);
@@ -146,9 +164,11 @@ public class AssistantServiceImpl implements AssistantService {
         String content = dto.getContent().trim();
         LocalDateTime now = LocalDateTime.now();
         AssistantMessage user = saveMessage(sessionId, "USER", content, now); // 先保存用户问题
-        if (session.getTitle().equals("新的学习问题")) session.setTitle(
-            content.length() > 24 ? content.substring(0, 24) + "…" : content
-        );
+        if (session.getTitle().equals("新的学习问题")) {
+            session.setTitle(
+                content.length() > 24 ? content.substring(0, 24) + "…" : content
+            );
+        }
         // 带最近聊天记录调用 AI
         AssistantAiResponse aiResponse =
             onDelta == null
@@ -217,7 +237,9 @@ public class AssistantServiceImpl implements AssistantService {
         AssistantPreference found = preferenceMapper.selectOne(
             Wrappers.<AssistantPreference>lambdaQuery().eq(AssistantPreference::getUserId, userId)
         );
-        if (found != null) return found;
+        if (found != null) {
+            return found;
+        }
         AssistantPreference created = new AssistantPreference();
         created.setUserId(userId);
         created.setMode("TOP_STUDENT");
@@ -260,7 +282,9 @@ public class AssistantServiceImpl implements AssistantService {
         AssistantMessage message = messageMapper.selectById(messageId);
         if (
             message == null || !sessionId.equals(message.getSessionId())
-        ) throw new BusinessException(404, "消息不存在");
+        ) {
+            throw new BusinessException(404, "消息不存在");
+        }
         return message;
     }
 

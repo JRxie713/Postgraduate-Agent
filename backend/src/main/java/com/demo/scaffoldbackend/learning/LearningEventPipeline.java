@@ -1,6 +1,7 @@
 package com.demo.scaffoldbackend.learning;
 
-import org.slf4j.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -9,7 +10,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.time.Duration;
 
@@ -41,7 +43,9 @@ public class LearningEventPipeline {
     public void publish() {
         try {
             for (var event : db.queryForList(
-                "select o.event_id,o.user_id from study_outbox o left join study_consumed_event c on c.event_id=o.event_id where c.event_id is null and o.last_sent_ms<? order by o.created_at limit 50",
+                "select o.event_id,o.user_id from study_outbox o left join study_consumed_event c"
+                    + " on c.event_id=o.event_id where c.event_id is null and o.last_sent_ms<?"
+                    + " order by o.created_at limit 50",
                 System.currentTimeMillis() - 60_000
             )) {
                 kafka
@@ -58,7 +62,9 @@ public class LearningEventPipeline {
                 );
             }
         } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             log.warn("学习时长事件尚未投递，将自动重试: {}", e.getMessage());
         }
     }
@@ -71,7 +77,9 @@ public class LearningEventPipeline {
     public void consume(String eventId) {
         Map<String, Object> projection = tx.execute(status -> {
             var events = db.queryForList("select user_id,study_date from study_outbox where event_id=?", eventId);
-            if (events.isEmpty()) throw new IllegalStateException("Unknown learning event: " + eventId);
+            if (events.isEmpty()) {
+                throw new IllegalStateException("Unknown learning event: " + eventId);
+            }
             var event = events.get(0);
             db.queryForObject(
                 "select user_id from study_profile where user_id=? for update",
@@ -96,12 +104,16 @@ public class LearningEventPipeline {
             event.put("seconds", seconds);
             return event;
         });
-        if (projection == null) return;
+        if (projection == null) {
+            return;
+        }
         String key = "learning:rank:" + projection.get("study_date");
         // ZADD GT prevents another instance/replay overwriting a newer absolute total.
         redis.execute(
             new org.springframework.data.redis.core.script.DefaultRedisScript<>(
-                "local old=redis.call('zscore',KEYS[1],ARGV[1]); if not old or tonumber(old)<=tonumber(ARGV[2]) then redis.call('zadd',KEYS[1],ARGV[2],ARGV[1]) end; return 1",
+                "local old=redis.call('zscore',KEYS[1],ARGV[1]);"
+                    + " if not old or tonumber(old)<=tonumber(ARGV[2])"
+                    + " then redis.call('zadd',KEYS[1],ARGV[2],ARGV[1]) end; return 1",
                 Long.class
             ),
             List.of(key),

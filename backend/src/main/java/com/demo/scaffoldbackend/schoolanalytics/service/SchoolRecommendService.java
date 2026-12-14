@@ -7,7 +7,6 @@ import com.demo.scaffoldbackend.mapper.SchoolMajorMapper;
 import com.demo.scaffoldbackend.schoolanalytics.dto.RecommendQueryDTO;
 import com.demo.scaffoldbackend.schoolanalytics.dto.SchoolCompareDTO;
 import com.demo.scaffoldbackend.schoolanalytics.support.SchoolCatalog;
-import com.demo.scaffoldbackend.schoolanalytics.vo.BehaviorProfileVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.RecommendItemVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.RecommendResultVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SchoolCompareVO;

@@ -618,8 +618,10 @@ public class ChatServiceImpl implements ChatService {
         vo.setLastMsgTime(session.getLastMsgTime());
         vo.setMemberCount(session.getMemberCount());
         if (viewer != null) {
-            vo.setUnreadCount(viewer.getUnreadCount() == null ? 0 : viewer.getUnreadCount());
-            vo.setLastReadMsgId(viewer.getLastReadMsgId() == null ? 0 : viewer.getLastReadMsgId());
+            Integer unreadCount = viewer.getUnreadCount();
+            Long lastReadMsgId = viewer.getLastReadMsgId();
+            vo.setUnreadCount(unreadCount == null ? Integer.valueOf(0) : unreadCount);
+            vo.setLastReadMsgId(lastReadMsgId == null ? Long.valueOf(0L) : lastReadMsgId);
         } else {
             vo.setUnreadCount(0);
             vo.setLastReadMsgId(0L);

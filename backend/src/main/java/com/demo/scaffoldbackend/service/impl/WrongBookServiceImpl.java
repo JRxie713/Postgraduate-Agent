@@ -144,8 +144,10 @@ public class WrongBookServiceImpl implements WrongBookService {
             vo.setDifficulty(question.getDifficulty());
             vo.setWrongReason(wrongQuestion.getWrongReason());
             vo.setMasteryLevel(wrongQuestion.getMasteryLevel());
-            vo.setReviewCount(wrongQuestion.getReviewCount() == null ? 0 : wrongQuestion.getReviewCount());
-            vo.setWrongCount(wrongQuestion.getWrongCount() == null ? 1 : wrongQuestion.getWrongCount());
+            Integer reviewCount = wrongQuestion.getReviewCount();
+            vo.setReviewCount(reviewCount == null ? Integer.valueOf(0) : reviewCount);
+            Integer wrongCount = wrongQuestion.getWrongCount();
+            vo.setWrongCount(wrongCount == null ? Integer.valueOf(1) : wrongCount);
             vo.setAddTime(wrongQuestion.getAddTime());
             vo.setUpdateTime(wrongQuestion.getUpdateTime());
             if (content != null) {

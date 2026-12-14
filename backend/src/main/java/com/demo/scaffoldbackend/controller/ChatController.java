@@ -160,7 +160,9 @@ public class ChatController {
         MediaType mediaType = detected == null
                 ? MediaType.APPLICATION_OCTET_STREAM
                 : MediaType.parseMediaType(detected);
-        String fileName = name == null || name.isBlank() ? path.getFileName().toString() : name;
+        Path rawFileName = path.getFileName();
+        String defaultFileName = rawFileName == null ? "download" : rawFileName.toString();
+        String fileName = name == null || name.isBlank() ? defaultFileName : name;
         ContentDisposition disposition = ContentDisposition
                 .builder(inline == 1 ? "inline" : "attachment")
                 .filename(fileName, StandardCharsets.UTF_8)

@@ -108,7 +108,7 @@ public class SearchDocumentConverter {
         doc.setScoreLine(toDouble(row.get("score_line")));
         doc.setExamSubjects(subjects);
         doc.setRefBooks(books);
-        doc.setTitle(join(school, " - ", major));
+        doc.setTitle(join(school, "-", major));
         doc.setContent(join(school, major, subjects, books));
     }
 

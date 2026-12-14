@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -114,7 +115,7 @@ public class DeepPaginationService {
             if (esClient.indices().exists(e -> e.index(INDEX)).value()) {
                 esClient.indices().delete(d -> d.index(INDEX));
             }
-        } catch (Exception ignore) {
+        } catch (IOException ignore) {
             // 索引不存在时忽略
         }
         String body = "{"
@@ -220,7 +221,7 @@ public class DeepPaginationService {
                 k++;
             }
             return Long.parseLong(body.substring(j, k));
-        } catch (Exception e) {
+        } catch (IOException e) {
             return 10000;
         }
     }

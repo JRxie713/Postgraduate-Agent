@@ -16,7 +16,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +44,7 @@ public class SchoolBehaviorService {
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     /** 支持的埋点类型，和前端埋点工具保持一一对应 */
-    public static final List<String> EVENT_TYPES = Arrays.asList(
+    public static final List<String> EVENT_TYPES = List.of(
             "VIEW", "SEARCH", "FAVORITE", "UNFAVORITE", "COMPARE", "POLICY_CLICK", "STAY");
 
     /**

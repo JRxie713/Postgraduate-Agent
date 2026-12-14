@@ -235,7 +235,8 @@ public class StudyCheckinServiceImpl implements StudyCheckinService {
             StudyRankVO vo = new StudyRankVO();
             vo.setRank(rank++);
             vo.setUserId(tuple.getValue());
-            vo.setScore(tuple.getScore() == null ? 0 : tuple.getScore());
+            Double score = tuple.getScore();
+            vo.setScore(score == null ? Double.valueOf(0d) : score);
             result.add(vo);
         }
         return result;
