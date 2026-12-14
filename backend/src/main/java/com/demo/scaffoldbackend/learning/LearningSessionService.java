@@ -9,7 +9,11 @@ import java.time.Duration;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 
 /** MySQL profile row serializes all devices; Redis is an expendable live-session mirror. */
 @Service
@@ -45,13 +49,21 @@ public class LearningSessionService {
 
     @Transactional
     public Map<String, Object> start(int userId, String source, String subject, Integer businessId, String owner) {
-        if (!Set.of("PRACTICE", "INTERVIEW", "MOCK").contains(source)) throw new BusinessException(400, "未知学习来源");
-        if (owner == null || owner.length() < 16 || owner.length() > 64) throw new BusinessException(
-            400,
-            "计时标识无效"
-        );
-        if (subject == null) subject = "";
-        if (subject.length() > 64) throw new BusinessException(400, "科目名称过长");
+        if (!Set.of("PRACTICE", "INTERVIEW", "MOCK").contains(source)) {
+            throw new BusinessException(400, "未知学习来源");
+        }
+        if (owner == null || owner.length() < 16 || owner.length() > 64) {
+            throw new BusinessException(
+                400,
+                "计时标识无效"
+            );
+        }
+        if (subject == null) {
+            subject = "";
+        }
+        if (subject.length() > 64) {
+            throw new BusinessException(400, "科目名称过长");
+        }
         lock(userId);
         long now = (clock.millis() / 1000) * 1000;
         Long deadline = validateBusiness(userId, source, businessId, now);
@@ -68,7 +80,9 @@ public class LearningSessionService {
             if (
                 "RUNNING".equals(row.get("status")) && now - num(row, "checkpoint_ms") <= StudyTime.HEARTBEAT_TIMEOUT_MS
             ) {
-                if (same && mine) return row;
+                if (same && mine) {
+                    return row;
+                }
                 throw new BusinessException(409, "已有学习计时正在运行，请先暂停或结束（可能在其他标签页或设备）");
             }
             if (same) {
@@ -84,7 +98,8 @@ public class LearningSessionService {
         }
         String id = UUID.randomUUID().toString();
         db.update(
-            "insert into study_session(id,user_id,source,subject,business_id,owner_token,status,started_ms,checkpoint_ms,deadline_ms) values (?,?,?,?,?,?,'RUNNING',?,?,?)",
+            "insert into study_session(id,user_id,source,subject,business_id,owner_token,status,"
+                + "started_ms,checkpoint_ms,deadline_ms) values (?,?,?,?,?,?,'RUNNING',?,?,?)",
             id,
             userId,
             source,
@@ -100,17 +115,23 @@ public class LearningSessionService {
 
     @Transactional
     public Map<String, Object> action(int userId, String id, String owner, String action) {
-        if (!Set.of("heartbeat", "pause", "end", "suspend").contains(action)) throw new BusinessException(
-            400,
-            "未知计时操作"
-        );
+        if (!Set.of("heartbeat", "pause", "end", "suspend").contains(action)) {
+            throw new BusinessException(
+                400,
+                "未知计时操作"
+            );
+        }
         lock(userId);
         Map<String, Object> row = find(userId, id);
-        if (!Objects.equals(owner, row.get("owner_token"))) throw new BusinessException(
-            409,
-            "计时已由其他页面接管，请刷新"
-        );
-        if ("ENDED".equals(row.get("status"))) return row;
+        if (!Objects.equals(owner, row.get("owner_token"))) {
+            throw new BusinessException(
+                409,
+                "计时已由其他页面接管，请刷新"
+            );
+        }
+        if ("ENDED".equals(row.get("status"))) {
+            return row;
+        }
         long now = (clock.millis() / 1000) * 1000;
         long checkpoint = num(row, "checkpoint_ms");
         Long deadline = row.get("deadline_ms") == null ? null : num(row, "deadline_ms");
@@ -194,7 +215,9 @@ public class LearningSessionService {
             "select * from study_session where user_id=? and status in ('RUNNING','PAUSED') order by started_ms desc limit 1",
             userId
         );
-        if (rows.isEmpty()) return null;
+        if (rows.isEmpty()) {
+            return null;
+        }
         var row = rows.get(0);
         if (!"PRACTICE".equals(row.get("source"))) {
             try {
@@ -214,7 +237,9 @@ public class LearningSessionService {
 
     @Transactional
     public void goal(int userId, int minutes) {
-        if (minutes < 1 || minutes > 720) throw new BusinessException(400, "每日目标须在 1 到 720 分钟之间");
+        if (minutes < 1 || minutes > 720) {
+            throw new BusinessException(400, "每日目标须在 1 到 720 分钟之间");
+        }
         lock(userId);
         db.update("update study_profile set goal_minutes=? where user_id=?", minutes, userId);
     }
@@ -233,22 +258,31 @@ public class LearningSessionService {
     }
 
     private Long validateBusiness(int userId, String source, Integer businessId, long now) {
-        if ("PRACTICE".equals(source)) return null;
-        if (businessId == null) throw new BusinessException(400, "请先开始面试或模考");
+        if ("PRACTICE".equals(source)) {
+            return null;
+        }
+        if (businessId == null) {
+            throw new BusinessException(400, "请先开始面试或模考");
+        }
         List<Map<String, Object>> rows;
         if ("MOCK".equals(source)) {
             rows = db.queryForList(
-                "select e.start_time,p.duration_minutes,e.exam_status from mock_exam e join mock_paper p on p.id=e.paper_id where e.id=? and e.user_id=?",
+                "select e.start_time,p.duration_minutes,e.exam_status from mock_exam e join mock_paper p"
+                    + " on p.id=e.paper_id where e.id=? and e.user_id=?",
                 businessId,
                 userId
             );
             if (
                 rows.isEmpty() || !"ONGOING".equalsIgnoreCase(String.valueOf(rows.get(0).get("exam_status")))
-            ) throw new BusinessException(409, "考试已结束");
+            ) {
+                throw new BusinessException(409, "考试已结束");
+            }
             Map<String, Object> r = rows.get(0);
             long end =
                 StudyTime.epochMillis(r.get("start_time")) + ((Number) r.get("duration_minutes")).longValue() * 60_000;
-            if (now >= end) throw new BusinessException(409, "考试时间已到");
+            if (now >= end) {
+                throw new BusinessException(409, "考试时间已到");
+            }
             return end;
         }
         rows = db.queryForList(
@@ -258,9 +292,13 @@ public class LearningSessionService {
         );
         if (
             rows.isEmpty() || !"ongoing".equalsIgnoreCase(String.valueOf(rows.get(0).get("status")))
-        ) throw new BusinessException(409, "面试已结束");
+        ) {
+            throw new BusinessException(409, "面试已结束");
+        }
         long end = StudyTime.epochMillis(rows.get(0).get("create_time")) + maxInterviewMinutes * 60_000L;
-        if (now >= end) throw new BusinessException(409, "面试时间已到");
+        if (now >= end) {
+            throw new BusinessException(409, "面试时间已到");
+        }
         return end;
     }
 
@@ -270,7 +308,9 @@ public class LearningSessionService {
             id,
             userId
         );
-        if (rows.isEmpty()) throw new BusinessException(404, "计时记录不存在");
+        if (rows.isEmpty()) {
+            throw new BusinessException(404, "计时记录不存在");
+        }
         return rows.get(0);
     }
 

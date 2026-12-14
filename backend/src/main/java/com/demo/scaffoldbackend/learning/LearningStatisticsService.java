@@ -3,8 +3,15 @@ package com.demo.scaffoldbackend.learning;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import java.time.*;
-import java.util.*;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /** Reads durable facts so a delayed Kafka consumer never hides confirmed study time. */
 @Service
@@ -50,8 +57,9 @@ public class LearningStatisticsService {
             userId
         );
         Map<LocalDate, Long> totals = new HashMap<>();
-        for (Map<String, Object> row : history)
+        for (Map<String, Object> row : history) {
             totals.put(LocalDate.parse(row.get("study_date").toString()), ((Number) row.get("seconds")).longValue());
+        }
         int streak = 0;
         LocalDate cursor = todaySeconds >= goal * 60 ? today : today.minusDays(1);
         while (totals.getOrDefault(cursor, 0L) >= goal * 60) {
@@ -94,7 +102,9 @@ public class LearningStatisticsService {
         out.put(
             "subjects",
             db.queryForList(
-                "select case when subject='' then '未分类' else subject end as subject,sum(seconds) as seconds from study_segment where user_id=? and study_date>=? group by subject order by seconds desc",
+                "select case when subject='' then '未分类' else subject end as subject,"
+                    + "sum(seconds) as seconds from study_segment"
+                    + " where user_id=? and study_date>=? group by subject order by seconds desc",
                 userId,
                 today.minusDays(range - 1)
             )
@@ -102,14 +112,16 @@ public class LearningStatisticsService {
         out.put(
             "records",
             db.queryForList(
-                "select id,source,subject,business_id,status,started_ms,total_seconds from study_session where user_id=? order by started_ms desc limit 20",
+                "select id,source,subject,business_id,status,started_ms,total_seconds from study_session"
+                    + " where user_id=? order by started_ms desc limit 20",
                 userId
             )
         );
         out.put(
             "practice",
             db.queryForMap(
-                "select count(*) as answered,coalesce(sum(is_correct=1),0) as correct from practice_record where user_id=? and answer_time>=? and answer_time<?",
+                "select count(*) as answered,coalesce(sum(is_correct=1),0) as correct from practice_record"
+                    + " where user_id=? and answer_time>=? and answer_time<?",
                 userId,
                 today.atStartOfDay(),
                 today.plusDays(1).atStartOfDay()
@@ -132,7 +144,8 @@ public class LearningStatisticsService {
         out.put(
             "tasks",
             db.queryForMap(
-                "select coalesce(sum(t.task_status='DONE'),0) as done,coalesce(sum(t.task_status='TODO'),0) as todo from plan_task t join study_plan p on p.id=t.plan_id where p.user_id=?",
+                "select coalesce(sum(t.task_status='DONE'),0) as done,coalesce(sum(t.task_status='TODO'),0) as todo"
+                    + " from plan_task t join study_plan p on p.id=t.plan_id where p.user_id=?",
                 userId
             )
         );
@@ -140,7 +153,8 @@ public class LearningStatisticsService {
         out.put(
             "pendingEvents",
             value(
-                "select count(*) from study_outbox o left join study_consumed_event c on c.event_id=o.event_id where o.user_id=? and c.event_id is null",
+                "select count(*) from study_outbox o left join study_consumed_event c on c.event_id=o.event_id"
+                    + " where o.user_id=? and c.event_id is null",
                 userId
             )
         );
@@ -152,7 +166,8 @@ public class LearningStatisticsService {
         try {
             String key = "learning:rank:" + date;
             long pending = value(
-                "select count(*) from study_outbox o left join study_consumed_event c on c.event_id=o.event_id where o.study_date=? and c.event_id is null",
+                "select count(*) from study_outbox o left join study_consumed_event c on c.event_id=o.event_id"
+                    + " where o.study_date=? and c.event_id is null",
                 date
             );
             long students = value("select count(distinct user_id) from study_segment where study_date=?", date);
@@ -185,7 +200,9 @@ public class LearningStatisticsService {
             /* Cache misses and Redis outages fall back to durable facts. */
         }
         return db.queryForList(
-            "select s.user_id,coalesce(nullif(u.real_name,''),u.user_name) as name,sum(s.seconds) as seconds from study_segment s join user u on u.id=s.user_id where study_date=? group by s.user_id,u.real_name,u.user_name order by seconds desc,s.user_id limit 10",
+            "select s.user_id,coalesce(nullif(u.real_name,''),u.user_name) as name,sum(s.seconds) as seconds"
+                + " from study_segment s join user u on u.id=s.user_id where study_date=?"
+                + " group by s.user_id,u.real_name,u.user_name order by seconds desc,s.user_id limit 10",
             date
         );
     }

@@ -8,6 +8,8 @@ import com.demo.scaffoldbackend.schoolanalytics.service.HeatAggregatorService.Co
 import com.demo.scaffoldbackend.schoolanalytics.vo.BehaviorProfileVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.HeatRankingVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.HeatTrendVO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
@@ -32,6 +34,8 @@ import java.util.Set;
  */
 @Service
 public class SchoolHeatQueryService {
+
+    private static final Logger log = LoggerFactory.getLogger(SchoolHeatQueryService.class);
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
@@ -108,8 +112,9 @@ public class SchoolHeatQueryService {
             try {
                 parsed.put(String.valueOf(entry.getKey()),
                         objectMapper.readValue(String.valueOf(entry.getValue()), Counters.class));
-            } catch (Exception ignored) {
-                // 单个桶解析失败不影响整条趋势
+            } catch (Exception e) {
+                // 单个桶解析失败不影响整条趋势，但要留痕便于排查脏数据
+                log.warn("趋势分钟桶解析失败 key={}，原因：{}", entry.getKey(), e.getMessage());
             }
         }
 

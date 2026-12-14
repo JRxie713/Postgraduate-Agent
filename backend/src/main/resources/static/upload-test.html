@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>文件上传测试</title>
+    <style>
+        body {
+            font-family: "Microsoft YaHei", system-ui, sans-serif;
+            max-width: 640px;
+            margin: 60px auto;
+            padding: 0 20px;
+            color: #222;
+            background: #fafafa;
+        }
+        h1 { font-size: 20px; margin-bottom: 8px; }
+        h2 { font-size: 15px; margin: 0 0 16px; color: #333; }
+        .tip { color: #888; font-size: 13px; margin-bottom: 28px; }
+        .tip2 { color: #888; font-size: 13px; margin: 0 0 16px; }
+        .card {
+            background: #fff;
+            border: 1px solid #e5e5e5;
+            border-radius: 8px;
+            padding: 24px;
+            margin-bottom: 20px;
+        }
+        input[type=file] {
+            display: block;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+        button {
+            background: #1783ff;
+            color: #fff;
+            border: 0;
+            border-radius: 6px;
+            padding: 10px 22px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        button:disabled { background: #b8b8b8; cursor: not-allowed; }
+        .result { font-size: 14px; line-height: 1.8; margin-top: 16px; }
+        .ok { color: #0a9e4a; font-weight: 600; }
+        .err { color: #d93025; font-weight: 600; }
+        a { color: #1783ff; word-break: break-all; }
+        .url-bar {
+            background: #f4f4f4;
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 20px;
+            word-break: break-all;
+        }
+        .progress-wrap { margin-bottom: 4px; }
+        .progress-bar {
+            height: 10px;
+            background: #eee;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        .progress-inner {
+            height: 100%;
+            width: 0;
+            background: #1783ff;
+            transition: width .15s;
+        }
+        .progress-text {
+            font-size: 12px;
+            color: #666;
+            margin-top: 6px;
+        }
+    </style>
+</head>
+<body>
+
+<h1>文件上传测试</h1>
+<p class="tip">小文件用「整文件直传」，大文件用「分片上传」。两种方式传完都可以点链接下载回来，对比内容是否一致。</p>
+
+<div class="url-bar">当前接口地址：<span id="apiBase"></span></div>
+
+<!-- ========== ① 小文件：整文件直传 ========== -->
+<div class="card">
+    <h2>① 小文件直传（POST /api/file/upload）</h2>
+    <input type="file" id="fileInput">
+    <button id="uploadBtn">上传</button>
+    <div id="result" class="result">还没有上传</div>
+</div>
+
+<!-- ========== ② 大文件：分片上传 ========== -->
+<div class="card">
+    <h2>② 大文件分片上传（check → upload → merge）</h2>
+    <p class="tip2">文件在浏览器里被切成 5MB 一片，同时上传 3 片，全部传完由服务端拼回一个完整文件。<br>
+        每一片都带 SHA-256：服务端落盘后重算比对，<b>对不上就返回 409 让前端重传这一片</b>。<br>
+        传一半刷新页面再点一次，会接着没传完的片继续传。</p>
+    <input type="file" id="bigInput">
+    <button id="bigBtn">分片上传</button>
+
+    <div id="progressWrap" class="progress-wrap" style="display:none">
+        <div class="progress-bar"><div id="progressInner" class="progress-inner"></div></div>
+        <div id="progressText" class="progress-text">0%</div>
+    </div>
+
+    <div id="bigResult" class="result">还没有上传</div>
+</div>
+
+<!-- ========== ③ 小文件：批量上传（合并存储） ========== -->
+<div class="card">
+    <h2>③ 小文件批量上传（POST /api/file/small/batch-upload）</h2>
+    <p class="tip2">一次可以选很多个小文件。<b>它们不会一个文件一个文件地存</b>，而是首尾相接拼进 64MB 的
+        <code>.blk</code> 大块文件里，读取时靠索引里的「偏移量 + 长度」从大块中切回来。</p>
+    <input type="file" id="smallInput" multiple>
+    <button id="smallBtn">批量上传</button>
+    <button id="smallZipBtn" disabled style="background:#0a9e4a; margin-left:8px">打包下载 zip</button>
+    <div id="smallResult" class="result">还没有上传</div>
+</div>
+
+<script>
+    // 页面从哪个地址打开的，就调哪个地址的接口，不用手改
+    var base = location.protocol + '//' + location.host;
+    document.getElementById('apiBase').textContent = base;
+
+    // ======================= ① 小文件直传 =======================
+    var fileInput = document.getElementById('fileInput');
+    var uploadBtn = document.getElementById('uploadBtn');
+    var resultBox = document.getElementById('result');
+
+    uploadBtn.addEventListener('click', function () {
+        var file = fileInput.files[0];
+        if (!file) {
+            resultBox.innerHTML = '<span class="err">请先选择一个文件</span>';
+            return;
+        }
+
+        var formData = new FormData();
+        formData.append('file', file);
+
+        uploadBtn.disabled = true;
+        resultBox.innerHTML = '上传中……';
+
+        fetch(base + '/api/file/upload', {
+            method: 'POST',
+            body: formData
+        })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+            uploadBtn.disabled = false;
+
+            if (data.code !== 200) {
+                resultBox.innerHTML = '<span class="err">上传失败：' + data.message + '</span>';
+                return;
+            }
+
+            var downloadUrl = base + data.data;
+            resultBox.innerHTML =
+                '<div class="ok">上传成功</div>' +
+                '<div>原文件名：' + file.name + '</div>' +
+                '<div>文件大小：' + file.size + ' 字节</div>' +
+                '<div>存在服务器：' + data.data + '</div>' +
+                '<div style="margin-top:12px">点击下载回来验证：<br>' +
+                '<a href="' + downloadUrl + '">' + downloadUrl + '</a></div>';
+        })
+        .catch(function (err) {
+            uploadBtn.disabled = false;
+            resultBox.innerHTML = '<span class="err">请求出错：' + err.message + '</span>';
+        });
+    });
+
+    // ======================= ② 大文件分片上传 =======================
+    var CHUNK_SIZE = 5 * 1024 * 1024;  // 每片 5MB
+    var CONCURRENCY = 3;               // 同时上传 3 片
+    var MAX_CHUNK_RETRY = 3;           // 单片坏了最多自动重传 3 次
+    var MAX_MERGE_ROUND = 3;           // 后台合并发现坏片后，最多再补传 3 轮
+
+    var bigInput = document.getElementById('bigInput');
+    var bigBtn = document.getElementById('bigBtn');
+    var bigResult = document.getElementById('bigResult');
+    var progressWrap = document.getElementById('progressWrap');
+    var progressInner = document.getElementById('progressInner');
+    var progressText = document.getElementById('progressText');
+
+    /**
+     * 给文件算一个稳定的 id。
+     * 这里只对「文件名 + 大小 + 修改时间」算哈希，不读文件内容，所以很快。
+     * 同一个文件刷新页面后算出来还是同一个值，断点续传才能生效。
+     */
+    function buildFileId(file) {
+        var s = file.name + '_' + file.size + '_' + file.lastModified;
+        var h = 5381;
+        for (var i = 0; i < s.length; i++) {
+            h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+        }
+        return h.toString(16) + '_' + file.size;
+    }
+
+    /** 算一片内容的 SHA-256（用浏览器自带的 Web Crypto，不用引第三方库） */
+    function sha256OfBlob(blob) {
+        return blob.arrayBuffer()
+            .then(function (buf) { return crypto.subtle.digest('SHA-256', buf); })
+            .then(function (hash) {
+                return Array.prototype.map.call(new Uint8Array(hash), function (b) {
+                    return ('0' + b.toString(16)).slice(-2);
+                }).join('');
+            });
+    }
+
+    /** 把文件切成若干片，并给每一片算好 SHA-256，作为「原始指纹」 */
+    function prepareChunks(file) {
+        var total = Math.ceil(file.size / CHUNK_SIZE) || 1;
+        var jobs = [];
+        for (var i = 1; i <= total; i++) {
+            var start = (i - 1) * CHUNK_SIZE;
+            jobs.push({ index: i, blob: file.slice(start, Math.min(start + CHUNK_SIZE, file.size)) });
+        }
+        return Promise.all(jobs.map(function (job) {
+            return sha256OfBlob(job.blob).then(function (h) {
+                job.sha256 = h;
+                return job;
+            });
+        }));
+    }
+
+    /** 传一片；服务端校验不过会返回 409，这里自动重传这一片 */
+    function uploadChunk(fileId, fileName, job, attempt) {
+        attempt = attempt || 1;
+
+        var fd = new FormData();
+        fd.append('fileId', fileId);
+        fd.append('chunkIndex', job.index);
+        fd.append('chunkSha256', job.sha256);
+        fd.append('file', job.blob, fileName + '.part' + job.index);
+
+        return fetch(base + '/api/file/chunk/upload', { method: 'POST', body: fd })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (data.code === 200) {
+                    return;
+                }
+                // 409 = 服务端落盘后重算的哈希和前端给的对不上，这一片坏了
+                if (data.code === 409 && attempt < MAX_CHUNK_RETRY) {
+                    bigResult.innerHTML = '第 ' + job.index + ' 片校验失败，自动重传第 ' + (attempt + 1) + ' 次……';
+                    return uploadChunk(fileId, fileName, job, attempt + 1);
+                }
+                throw new Error('第 ' + job.index + ' 片上传失败：' + data.message);
+            });
+    }
+
+    function refreshProgress(finished, total) {
+        var percent = Math.round(finished / total * 100);
+        progressWrap.style.display = 'block';
+        progressInner.style.width = percent + '%';
+        progressText.textContent = finished + ' / ' + total + ' 片（' + percent + '%）';
+    }
+
+    /** 用 CONCURRENCY 个"工人"并发的把 todo 里的分片传完 */
+    function runPool(fileId, fileName, todo, total, alreadyDone) {
+        return new Promise(function (resolve, reject) {
+            var next = 0;
+            var finished = alreadyDone;
+            refreshProgress(finished, total);
+
+            function worker() {
+                if (next >= todo.length) {
+                    return Promise.resolve();
+                }
+                var job = todo[next++];
+                return uploadChunk(fileId, fileName, job).then(function () {
+                    finished++;
+                    refreshProgress(finished, total);
+                    return worker();
+                });
+            }
+
+            var workers = [];
+            var n = Math.min(CONCURRENCY, todo.length);
+            for (var i = 0; i < n; i++) {
+                workers.push(worker());
+            }
+            Promise.all(workers).then(resolve, reject);
+        });
+    }
+
+    /**
+     * 问服务端「已经有哪些片」，并挑出这一轮真正要传的片：
+     *   没传过的        → 要传
+     *   传过但哈希对不上 → 服务端那份已经坏了，也要传
+     */
+    function pickTodo(fileId, fileName, jobs) {
+        var localHash = {};
+        jobs.forEach(function (job) { localHash[job.index] = job.sha256; });
+
+        return fetch(base + '/api/file/chunk/check', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileId: fileId, fileName: fileName, totalChunks: jobs.length })
+        })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+            if (data.code !== 200) {
+                throw new Error(data.message);
+            }
+            var uploaded = data.data.uploadedChunks || [];
+            var serverHash = data.data.chunkHashes || {};
+
+            var corrupt = uploaded.filter(function (i) {
+                return serverHash[i] && serverHash[i] !== localHash[i];
+            });
+            var good = uploaded.filter(function (i) { return corrupt.indexOf(i) < 0; });
+            var todo = jobs.filter(function (job) { return good.indexOf(job.index) < 0; });
+
+            return { good: good, corrupt: corrupt, todo: todo };
+        });
+    }
+
+    /** 让后台合并；后台发现坏片会拒绝合并，这时重新检查、补传坏的片，再合并一次 */
+    function mergeFile(fileId, fileName, total, round, jobs) {
+        bigResult.innerHTML = '分片传完，正在让后台合并……';
+
+        return fetch(base + '/api/file/chunk/merge'
+                + '?fileId=' + encodeURIComponent(fileId)
+                + '&fileName=' + encodeURIComponent(fileName)
+                + '&totalChunks=' + total,
+                { method: 'POST' })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (data.code === 200) {
+                    return data.data;
+                }
+                if (round >= MAX_MERGE_ROUND) {
+                    throw new Error('合并失败：' + data.message);
+                }
+                bigResult.innerHTML = '后台合并时发现分片异常：' + data.message
+                    + '<br>正在重新检查并补传坏的片……';
+                return pickTodo(fileId, fileName, jobs).then(function (state) {
+                    return runPool(fileId, fileName, state.todo, total, state.good.length)
+                        .then(function () {
+                            return mergeFile(fileId, fileName, total, round + 1, jobs);
+                        });
+                });
+            });
+    }
+
+    bigBtn.addEventListener('click', function () {
+        var file = bigInput.files[0];
+        if (!file) {
+            bigResult.innerHTML = '<span class="err">请先选择一个文件</span>';
+            return;
+        }
+
+        var fileId = buildFileId(file);
+        var totalChunks = Math.ceil(file.size / CHUNK_SIZE) || 1;
+
+        bigBtn.disabled = true;
+        progressWrap.style.display = 'none';
+        progressInner.style.width = '0';
+        bigResult.innerHTML = '正在本地计算每片的 SHA-256……';
+
+        // 先在浏览器里把每片的指纹算出来，后面校验全靠它
+        prepareChunks(file)
+            .then(function (jobs) {
+                // 第 1 步：check —— 问服务端哪些片已经有了、哪些片已经坏了
+                return pickTodo(fileId, file.name, jobs).then(function (state) {
+                    if (state.corrupt.length > 0) {
+                        bigResult.innerHTML = '服务端有 ' + state.corrupt.length + ' 片内容异常（第 '
+                            + state.corrupt.join('、') + ' 片），将重传';
+                    } else if (state.good.length > 0) {
+                        bigResult.innerHTML = '服务端已有 ' + state.good.length + ' / ' + totalChunks
+                            + ' 片，接着传剩下的 ' + state.todo.length + ' 片';
+                    } else {
+                        bigResult.innerHTML = '共 ' + totalChunks + ' 片，开始上传';
+                    }
+
+                    // 第 2 步：upload —— 传缺的片、坏的片
+                    return runPool(fileId, file.name, state.todo, totalChunks, state.good.length)
+                        .then(function () {
+                            // 第 3 步：merge —— 让服务端把片拼成完整文件
+                            return mergeFile(fileId, file.name, totalChunks, 1, jobs);
+                        });
+                });
+            })
+            .then(function (urlPath) {
+                bigBtn.disabled = false;
+                var url = base + urlPath;
+                bigResult.innerHTML =
+                    '<div class="ok">合并成功</div>' +
+                    '<div>原文件名：' + file.name + '</div>' +
+                    '<div>文件大小：' + file.size + ' 字节（' + totalChunks + ' 片）</div>' +
+                    '<div>存在服务器：' + urlPath + '</div>' +
+                    '<div style="margin-top:12px">点击下载回来验证：<br>' +
+                    '<a href="' + url + '">' + url + '</a></div>';
+            })
+            .catch(function (err) {
+                bigBtn.disabled = false;
+                bigResult.innerHTML = '<span class="err">出错：' + err.message + '</span>';
+            });
+    });
+
+    // ======================= ③ 小文件批量上传 =======================
+    var smallInput = document.getElementById('smallInput');
+    var smallBtn = document.getElementById('smallBtn');
+    var smallZipBtn = document.getElementById('smallZipBtn');
+    var smallResult = document.getElementById('smallResult');
+
+    /** 上一次批量上传成功的结果，打包下载和校验都用它 */
+    var savedSmallFiles = [];
+
+    smallBtn.addEventListener('click', function () {
+        var files = smallInput.files;
+        if (!files || files.length === 0) {
+            smallResult.innerHTML = '<span class="err">请先选择至少一个文件</span>';
+            return;
+        }
+
+        var fd = new FormData();
+        for (var i = 0; i < files.length; i++) {
+            fd.append('files', files[i]);
+        }
+
+        smallBtn.disabled = true;
+        smallZipBtn.disabled = true;
+        smallResult.innerHTML = '正在批量上传 ' + files.length + ' 个文件……';
+
+        fetch(base + '/api/file/small/batch-upload', { method: 'POST', body: fd })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                smallBtn.disabled = false;
+                if (data.code !== 200) {
+                    smallResult.innerHTML = '<span class="err">上传失败：' + data.message + '</span>';
+                    return;
+                }
+                savedSmallFiles = data.data || [];
+                smallZipBtn.disabled = savedSmallFiles.length === 0;
+                if (savedSmallFiles.length === 0) {
+                    smallResult.innerHTML = '<span class="err">上传失败：没有选到文件</span>';
+                    return;
+                }
+                renderSmallList('批量上传成功，共 ' + savedSmallFiles.length + ' 个文件');
+            })
+            .catch(function (err) {
+                smallBtn.disabled = false;
+                smallResult.innerHTML = '<span class="err">请求出错：' + err.message + '</span>';
+            });
+    });
+
+    function renderSmallList(title) {
+        var html = '<div class="ok">' + title + '</div>';
+        html += '<div style="margin-top:8px">注意看 block 和 offset：不同文件躺在同一个 .blk 里的不同位置。</div>';
+        html += '<div style="margin-top:10px">';
+
+        for (var i = 0; i < savedSmallFiles.length; i++) {
+            var f = savedSmallFiles[i];
+            html += '<div style="border-top:1px solid #eee; padding:8px 0; font-size:13px">'
+                + '<div><b>' + f.fileName + '</b>　' + f.size + ' 字节</div>'
+                + '<div style="color:#888">key=' + f.key + '　block=' + f.block + '　offset=' + f.offset + '</div>'
+                + '<div style="color:#888; word-break:break-all">md5=' + f.md5 + '</div>'
+                + '<div style="margin-top:4px">'
+                + '<a href="' + base + '/api/file/small/download/' + f.key + '">取回这个文件</a>'
+                + '　|　<a href="javascript:void(0)" data-verify="' + f.key + '">校验存读是否一致</a>'
+                + '</div>'
+                + '<div id="verify_' + f.key + '" style="font-size:12px"></div>'
+                + '</div>';
+        }
+
+        html += '</div>';
+        smallResult.innerHTML = html;
+
+        // 给每个「校验」链接绑行为
+        var links = smallResult.querySelectorAll('a[data-verify]');
+        for (var j = 0; j < links.length; j++) {
+            links[j].addEventListener('click', function () {
+                verifySmall(this.getAttribute('data-verify'));
+            });
+        }
+    }
+
+    /** 把文件从大块 .blk 里按偏移量读回来，用响应头里的 md5 和上传时拿到的 md5 对比 */
+    function verifySmall(key) {
+        var box = document.getElementById('verify_' + key);
+        var expected = null;
+        for (var i = 0; i < savedSmallFiles.length; i++) {
+            if (savedSmallFiles[i].key === key) {
+                expected = savedSmallFiles[i].md5;
+            }
+        }
+
+        box.innerHTML = '读取中……';
+
+        fetch(base + '/api/file/small/download/' + key)
+            .then(function (res) {
+                return res.blob().then(function (blob) {
+                    return { md5: res.headers.get('X-File-Md5'), size: blob.size };
+                });
+            })
+            .then(function (info) {
+                if (info.md5 === expected) {
+                    box.innerHTML = '<span class="ok">一致</span>（读回 ' + info.size + ' 字节，md5=' + info.md5 + '）';
+                } else {
+                    box.innerHTML = '<span class="err">不一致</span>（上传 ' + expected + ' / 读回 ' + info.md5 + '）';
+                }
+            })
+            .catch(function (err) {
+                box.innerHTML = '<span class="err">校验失败：' + err.message + '</span>';
+            });
+    }
+
+    /** 批量读：把这一批 key 打包成一个 zip 下回来 */
+    smallZipBtn.addEventListener('click', function () {
+        if (savedSmallFiles.length === 0) {
+            return;
+        }
+        var keys = savedSmallFiles.map(function (f) { return f.key; });
+        smallZipBtn.disabled = true;
+
+        fetch(base + '/api/file/small/batch-download', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(keys)
+        })
+            .then(function (res) {
+                if (!res.ok) { throw new Error('HTTP ' + res.status); }
+                return res.blob();
+            })
+            .then(function (blob) {
+                smallZipBtn.disabled = false;
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = url;
+                a.download = 'small-files.zip';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            })
+            .catch(function (err) {
+                smallZipBtn.disabled = false;
+                smallResult.innerHTML = '<span class="err">打包下载失败：' + err.message + '</span>';
+            });
+    });
+</script>
+
+</body>
+</html>

@@ -89,7 +89,9 @@ public class DeepSeekAssistantAiService implements AssistantAiService {
             }
             JsonNode root = objectMapper.readTree(response.body());
             String content = root.path("choices").path(0).path("message").path("content").asText();
-            if (content.isBlank()) throw new IllegalStateException("DeepSeek 返回内容为空");
+            if (content.isBlank()) {
+                throw new IllegalStateException("DeepSeek 返回内容为空");
+            }
             log.info("DeepSeek AI 导学回答成功，模型：{}", model);
             return new AssistantAiResponse(content, "DEEPSEEK");
         } catch (InterruptedException e) {
@@ -107,7 +109,9 @@ public class DeepSeekAssistantAiService implements AssistantAiService {
         List<AssistantMessage> history,
         Consumer<String> onDelta
     ) {
-        if (apiKey.isBlank()) return fallback.streamReply(mode, history, onDelta); // 没有 Key 时使用 Mock
+        if (apiKey.isBlank()) {
+            return fallback.streamReply(mode, history, onDelta); // 没有 Key 时使用 Mock
+        }
         try {
             Map<String, Object> body = requestBody(mode, history, true);
             HttpRequest request = request(body);
@@ -129,10 +133,16 @@ public class DeepSeekAssistantAiService implements AssistantAiService {
                 var iterator = lines.iterator();
                 while (iterator.hasNext()) {
                     String line = iterator.next();
-                    if (!line.startsWith("data:")) continue;
+                    if (!line.startsWith("data:")) {
+                        continue;
+                    }
                     String data = line.substring(5).trim();
-                    if (data.isEmpty()) continue;
-                    if ("[DONE]".equals(data)) break;
+                    if (data.isEmpty()) {
+                        continue;
+                    }
+                    if ("[DONE]".equals(data)) {
+                        break;
+                    }
                     JsonNode root = objectMapper.readTree(data);
                     String delta = root
                         .path("choices")
@@ -147,7 +157,9 @@ public class DeepSeekAssistantAiService implements AssistantAiService {
                     }
                 }
             }
-            if (content.isEmpty()) throw new IllegalStateException("DeepSeek 流式返回内容为空");
+            if (content.isEmpty()) {
+                throw new IllegalStateException("DeepSeek 流式返回内容为空");
+            }
             log.info("DeepSeek AI 流式回答成功，模型：{}", model);
             return new AssistantAiResponse(content.toString(), "DEEPSEEK");
         } catch (CancellationException e) {
@@ -223,14 +235,20 @@ public class DeepSeekAssistantAiService implements AssistantAiService {
     }
 
     private static String stripTrailingSlash(String value) {
-        if (value == null || value.isBlank()) return "https://api.deepseek.com";
+        if (value == null || value.isBlank()) {
+            return "https://api.deepseek.com";
+        }
         String result = value.trim();
-        while (result.endsWith("/")) result = result.substring(0, result.length() - 1);
+        while (result.endsWith("/")) {
+            result = result.substring(0, result.length() - 1);
+        }
         return result;
     }
 
     private static String abbreviate(String value) {
-        if (value == null) return "";
+        if (value == null) {
+            return "";
+        }
         return value.length() <= 300 ? value : value.substring(0, 300) + "…";
     }
 }

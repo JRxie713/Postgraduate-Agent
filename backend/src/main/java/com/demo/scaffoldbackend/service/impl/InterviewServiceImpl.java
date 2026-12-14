@@ -145,7 +145,10 @@ public class InterviewServiceImpl implements InterviewService {
                     .stream()
                     .filter(r -> r.getSessionId() != null)
                     .collect(Collectors.toMap(InterviewReport::getSessionId,
-                            r -> r.getReportRead() == null ? 0 : r.getReportRead(), (a, b) -> b));
+                            r -> {
+                                Integer reportRead = r.getReportRead();
+                                return reportRead == null ? Integer.valueOf(0) : reportRead;
+                            }, (a, b) -> b));
             list.forEach(v -> {
                 if (STATUS_FINISHED.equals(v.getStatus())) {
                     v.setReportRead(readMap.getOrDefault(v.getId(), 0));
@@ -196,7 +199,9 @@ public class InterviewServiceImpl implements InterviewService {
         List<Integer> ids = new ArrayList<>();
         for (String part : raw.toString().split(",")) {
             String text = part.trim();
-            if (text.isEmpty()) continue;
+            if (text.isEmpty()) {
+                continue;
+            }
             try {
                 ids.add(Integer.valueOf(text));
             } catch (NumberFormatException ignored) {
@@ -212,7 +217,9 @@ public class InterviewServiceImpl implements InterviewService {
         List<InterviewSessionVO> result = new ArrayList<>();
         for (Integer id : ids) {
             InterviewSession session = byId.get(id);
-            if (session == null) continue;
+            if (session == null) {
+                continue;
+            }
             InterviewSessionVO vo = toSessionVO(session);
             vo.setReportRead(0);
             result.add(vo);

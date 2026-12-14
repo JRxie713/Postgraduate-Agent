@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC
+        "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+        "https://checkstyle.org/dtds/configuration_1_3.dtd">
+
+<!--
+  静态规范门禁规则集（Checkstyle 10.21.4）
+  设计原则：只保留「会导致真实维护成本」的规则，避免变成纯粹的格式洁癖。
+  本规则集当前只作用于 com.demo.scaffoldbackend.search 包（见 pom.xml 的 includes），
+  便于单人负责的模块独立达标，不与其它模块的存量代码互相阻塞。
+-->
+<module name="Checker">
+    <property name="charset" value="UTF-8"/>
+    <property name="fileExtensions" value="java"/>
+
+    <!-- 文件末尾必须有换行：POSIX 工具链（diff / cat / sed）兼容 -->
+    <module name="NewlineAtEndOfFile"/>
+
+    <!-- 禁止 Tab：Tab 与空格混用会让 diff 噪音爆炸 -->
+    <module name="FileTabCharacter">
+        <property name="eachLine" value="true"/>
+    </module>
+
+    <!-- 单行不超过 150 字符：控制方法内联复杂度 -->
+    <module name="LineLength">
+        <property name="max" value="150"/>
+        <property name="ignorePattern" value="^package.*|^import.*|href.*|https?://.*"/>
+    </module>
+
+    <module name="TreeWalker">
+        <!-- 禁止通配符导入：依赖不明确，同名类冲突难排查 -->
+        <module name="AvoidStarImport"/>
+        <!-- 无用导入：编译警告与垃圾依赖 -->
+        <module name="UnusedImports">
+            <property name="processJavadoc" value="false"/>
+        </module>
+        <module name="RedundantImport"/>
+
+        <!-- 必须带花括号：单行 if 后续追加语句极易出错 -->
+        <module name="NeedBraces"/>
+
+        <!-- 空代码块必须写注释说明「为什么是空的」 -->
+        <module name="EmptyBlock">
+            <property name="option" value="text"/>
+        </module>
+
+        <!-- 重写 equals 必须同时重写 hashCode -->
+        <module name="EqualsHashCode"/>
+    </module>
+</module>

@@ -136,7 +136,8 @@ public class ChatFileServiceImpl implements ChatFileService {
             return "file";
         }
         try {
-            name = Paths.get(name).getFileName().toString();
+            Path fileName = Paths.get(name).getFileName();
+            name = fileName == null ? "file" : fileName.toString();
         } catch (InvalidPathException e) {
             name = name.replaceAll("[\\\\/]", "_");
         }

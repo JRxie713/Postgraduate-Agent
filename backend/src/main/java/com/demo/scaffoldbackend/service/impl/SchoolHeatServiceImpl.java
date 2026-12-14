@@ -94,7 +94,8 @@ public class SchoolHeatServiceImpl implements SchoolHeatService {
         long rank = 1;
         for (ZSetOperations.TypedTuple<String> tuple : tuples) {
             String name = tuple.getValue();
-            Double heat = tuple.getScore() == null ? 0d : tuple.getScore();
+            Double rawHeat = tuple.getScore();
+            Double heat = rawHeat == null ? Double.valueOf(0d) : rawHeat;
             SchoolHeatVO vo = toVO(name, nameToId.get(name), heat);
             vo.setRank(rank++);
             result.add(vo);
@@ -242,7 +243,7 @@ public class SchoolHeatServiceImpl implements SchoolHeatService {
     /** 读取某院校当前总热度（ZSet score，缺失按 0） */
     private Double score(String schoolName) {
         Double value = redis.opsForZSet().score(HOT_ZSET, schoolName);
-        return value == null ? 0d : value;
+        return value == null ? Double.valueOf(0d) : value;
     }
 
     private String viewKey(String schoolName) {

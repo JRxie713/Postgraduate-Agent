@@ -35,8 +35,11 @@ public class LocalFileStorage implements FileStorage {
     @Override
     public void store(InputStream in, long size, String contentType, String key) {
         Path target = resolveLocal(key);
+        Path parent = target.getParent();
         try {
-            Files.createDirectories(target.getParent());
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             throw new UncheckedIOException("保存聊天文件失败：" + key, e);

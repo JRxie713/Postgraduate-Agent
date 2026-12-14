@@ -1,7 +1,13 @@
 package com.demo.scaffoldbackend.assistant.service;
 
-import com.demo.scaffoldbackend.assistant.dto.*;
-import com.demo.scaffoldbackend.assistant.vo.*;
+import com.demo.scaffoldbackend.assistant.dto.AssistantMessageDTO;
+import com.demo.scaffoldbackend.assistant.dto.AssistantPreferenceDTO;
+import com.demo.scaffoldbackend.assistant.dto.AssistantSessionDTO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantMessageVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantPreferenceVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantReplyVO;
+import com.demo.scaffoldbackend.assistant.vo.AssistantSessionVO;
+import com.demo.scaffoldbackend.assistant.vo.EncouragementVO;
 import java.util.List;
 import java.util.function.Consumer;
 

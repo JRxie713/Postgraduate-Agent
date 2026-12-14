@@ -13,7 +13,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -127,7 +132,8 @@ public class DashboardController {
     public Result<Map<String, Object>> subjectHours() {
         Map<String, Object> result = new LinkedHashMap<>();
         jdbc.queryForList(
-            "select case when subject='' then '未分类' else subject end as subject, sum(seconds) as seconds from study_segment where study_date=? group by subject",
+            "select case when subject='' then '未分类' else subject end as subject,"
+                + " sum(seconds) as seconds from study_segment where study_date=? group by subject",
             com.demo.scaffoldbackend.learning.StudyTime.today()
         ).forEach(row ->
             result.put(String.valueOf(row.get("subject")), ((Number) row.get("seconds")).longValue() / 60)

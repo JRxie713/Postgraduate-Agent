@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+    <!--
+      误报一：EI_EXPOSE_REP / EI_EXPOSE_REP2
+      本项目的 DTO / VO / 配置类统一用 Lombok @Data，字段就是「对外传输的数据载体」，
+      getter 直接返回集合/数组是契约的一部分（Jackson 序列化依赖它）。
+      改成防御性拷贝会让每个请求多一次 O(n) 拷贝，收益为负，因此全项目统一排除。
+    -->
+    <Match>
+        <BugPattern name="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <BugPattern name="EI_EXPOSE_REP2"/>
+    </Match>
+
+    <!--
+      误报二：CT_CONSTRUCTOR_THROW
+      本项目的 FileStorage 实现是 Spring Bean，需要被 CGLIB 代理（不能声明为 final），
+      构造器里抛配置异常是启动即失败的快速失败策略，不涉及 finalizer 攻击面。
+    -->
+    <Match>
+        <BugPattern name="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+</FindBugsFilter>
