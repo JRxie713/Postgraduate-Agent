@@ -36,6 +36,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         this.taskSchedulerProvider = taskSchedulerProvider;
     }
 
+    //注册连接接口
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
@@ -52,6 +53,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 });
     }
 
+    //配置消息代理
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         // 简单内存 broker：/topic 广播、/queue 点对点（用户队列）
@@ -70,11 +72,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.setUserDestinationPrefix("/user");
     }
 
+    //入站通道拦截--客户端的入站通道，握手后的第二道防线
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
         registration.interceptors(authChannelInterceptor);
     }
 
+    //传输层限制
     @Override
     public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
         registration.setMessageSizeLimit(128 * 1024)

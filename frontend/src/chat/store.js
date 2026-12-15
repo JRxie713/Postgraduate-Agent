@@ -528,6 +528,7 @@ function mergeMessages(older, current) {
   return Array.from(map.values()).sort((a, b) => a.id - b.id)
 }
 
+//断线重连后循环补拉，直到追平服务端最新（单页不足 100 条即结束）
 async function resyncSession(sessionId) {
   // 断线重连后循环补拉，直到追平服务端最新（单页不足 100 条即结束），
   // 避免原先一次最多拉 100 条导致积压消息遗漏。

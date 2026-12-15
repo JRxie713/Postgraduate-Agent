@@ -354,11 +354,13 @@ public class ChatServiceImpl implements ChatService {
 
         // 同一会话串行化：保证自增 id 分配顺序 = 事务提交顺序 = 客户端可见顺序，
         // 消除乱序；同时避免同一会话多个事务同时更新成员行导致的行锁竞争与死锁。
+        // 会话级分布式锁（核心并发控制）
         // 锁必须在事务结束（提交/回滚）后才释放，因此用 afterCompletion，不能用 finally。
         String lockToken = lockSession(session.getId());
         if (lockToken == null) {
             throw new BusinessException(429, "消息发送繁忙，请稍后重试");
         }
+        // 事务同步——延迟释放锁
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
@@ -418,7 +420,23 @@ public class ChatServiceImpl implements ChatService {
         message.setFileId(file == null ? null : file.getId());
         message.setStatus(STATUS_NORMAL);
         message.setCreateTime(now);
-        messageMapper.insert(message);
+        try {
+            messageMapper.insert(message);
+        } catch (DuplicateKeyException e) {
+            // 并发穿透兜底：极端情况下（如锁过期）两个相同 clientMsgId 的请求都通过了前面的查重。
+            // 此时靠唯一键拦截，再用 FOR UPDATE 的当前读绕过事务快照取回已存在的那条，按幂等语义回 ACK。
+            ChatMessage existed = messageMapper.selectOne(Wrappers.<ChatMessage>lambdaQuery()
+                    .eq(ChatMessage::getSessionId, session.getId())
+                    .eq(ChatMessage::getClientMsgId, clientMsgId)
+                    .last("LIMIT 1 FOR UPDATE"));
+            if (existed == null) {
+                throw e;
+            }
+            ChatMessageVO repeatVo = toVOList(List.of(existed)).get(0);
+            ChatAckVO repeatAck = ack(clientMsgId, true, "消息已发送", existed.getId());
+            afterCommit(() -> publisher.toUser(userId, "ack", repeatAck));
+            return repeatVo;
+        }
 
         String preview = preview(msgType, content, file);
         sessionMapper.update(null, Wrappers.<ChatSession>lambdaUpdate()
@@ -465,11 +483,17 @@ public class ChatServiceImpl implements ChatService {
 
         long current = member.getLastReadMsgId() == null ? 0 : member.getLastReadMsgId();
         long target = Math.max(current, lastReadMsgId);
+        // 未读数按"游标之后、且非本人发送"的消息数精确重算：
+        // 既避免上报较旧游标时把真正未读的新消息一并清零，也避免与并发 unread+1 的读改写竞态。
+        Long unread = messageMapper.selectCount(Wrappers.<ChatMessage>lambdaQuery()
+                .eq(ChatMessage::getSessionId, sessionId)
+                .gt(ChatMessage::getId, target)
+                .ne(ChatMessage::getSenderId, userId));
         memberMapper.update(null, Wrappers.<ChatSessionMember>lambdaUpdate()
                 .eq(ChatSessionMember::getSessionId, sessionId)
                 .eq(ChatSessionMember::getUserId, userId)
                 .set(ChatSessionMember::getLastReadMsgId, target)
-                .set(ChatSessionMember::getUnreadCount, 0));
+                .set(ChatSessionMember::getUnreadCount, unread == null ? 0 : unread.intValue()));
 
         ChatReadVO vo = new ChatReadVO();
         vo.setSessionId(sessionId);
@@ -528,6 +552,12 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public void typing(Integer userId, Long sessionId) {
         requireMember(sessionId, userId);
+        // 轻量限流：同一用户在同一会话 2 秒内最多广播一次输入提示，避免刷屏式的 Redis 扇出。
+        Boolean allowed = redis.opsForValue().setIfAbsent(
+                "chat:typing:" + sessionId + ":" + userId, "1", 2, TimeUnit.SECONDS);
+        if (!Boolean.TRUE.equals(allowed)) {
+            return;
+        }
         User user = userMapper.selectById(userId);
         ChatTypingVO vo = new ChatTypingVO();
         vo.setSessionId(sessionId);
