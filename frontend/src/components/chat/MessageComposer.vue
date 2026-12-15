@@ -1,15 +1,26 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 const props = defineProps({
   disabled: { type: Boolean, default: false },
-  uploading: { type: Boolean, default: false }
+  uploading: { type: Boolean, default: false },
+  progress: { type: Number, default: 0 },
+  stage: { type: String, default: '' }
 })
 const emit = defineEmits(['send-text', 'send-file', 'typing'])
 
 const text = ref('')
 const imageInput = ref(null)
 const fileInput = ref(null)
+
+const uploadText = computed(() => {
+  const label = {
+    checking: '校验分片',
+    uploading: '上传中',
+    merging: '合并分片'
+  }[props.stage] || '正在上传'
+  return `${label} ${props.progress}%`
+})
 
 function submit() {
   const value = text.value.trim()
@@ -46,9 +57,12 @@ function pickFile(event) {
 <template>
   <div class="composer">
     <div class="tools">
-      <button type="button" class="tool" title="发送图片" @click="imageInput.click()">图片</button>
-      <button type="button" class="tool" title="发送文件" @click="fileInput.click()">文件</button>
-      <span v-if="uploading" class="uploading">正在上传…</span>
+      <button type="button" class="tool" title="发送图片" :disabled="uploading" @click="imageInput.click()">图片</button>
+      <button type="button" class="tool" title="发送文件" :disabled="uploading" @click="fileInput.click()">文件</button>
+      <span v-if="uploading" class="uploading">
+        <i class="upload-bar"><b :style="{ width: progress + '%' }"></b></i>
+        {{ uploadText }}
+      </span>
     </div>
     <textarea
       v-model="text"
@@ -94,9 +108,33 @@ function pickFile(event) {
   border-color: #c9d8f2;
   color: var(--color-primary);
 }
+.tool:disabled {
+  border-color: #eef2f8;
+  background: #fbfcff;
+  color: #c4ccda;
+  cursor: not-allowed;
+}
 .uploading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11.5px;
   color: var(--color-primary);
+}
+.upload-bar {
+  display: inline-block;
+  width: 72px;
+  height: 4px;
+  border-radius: 999px;
+  background: #e6eefc;
+  overflow: hidden;
+}
+.upload-bar b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-primary), #6aa1fb);
+  transition: width 0.2s ease;
 }
 .input {
   grid-column: 1 / 2;
