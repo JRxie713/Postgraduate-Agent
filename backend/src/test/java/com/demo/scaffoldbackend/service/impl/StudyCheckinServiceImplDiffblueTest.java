@@ -541,7 +541,7 @@ class StudyCheckinServiceImplDiffblueTest {
      * Test {@link StudyCheckinServiceImpl#evictOverviewCache(Integer)}.
      *
      * <ul>
-     *   <li>Given {@link StringRedisTemplate} {@link StringRedisTemplate#delete(Object)} return
+     *   <li>Given {@link StringRedisTemplate} {@link StringRedisTemplate#delete(String)} return
      *       {@code true}.
      * </ul>
      *
