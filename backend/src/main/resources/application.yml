@@ -9,9 +9,16 @@ spring:
       - optional:file:./.env[.properties]
       - optional:file:./backend/.env[.properties]
 
+  # 分片上传：单请求要装得下 2MB 分片，Spring 默认 1MB 会直接拒掉大文件分片
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 100MB
+      file-size-threshold: 1MB
+
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: ${DB_URL:jdbc:mysql://127.0.0.1:${DB_PORT:3380}/kaoyan?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:${DB_PORT:3306}/kaoyan?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     hikari:
@@ -162,3 +169,10 @@ canal:
   # 拉取批大小与间隔
   batch-size: 100
   poll-interval-ms: 1000
+# ===== 实时聊天模块配置 =====
+chat:
+  # 大文件分片上传：未合并的分片先落临时目录，合并后写入 chat.storage 再清理
+  upload:
+    chunk-dir: ${CHAT_CHUNK_DIR:./data/chat-chunks}   # 分片临时目录
+    chunk-ttl-hours: 24                               # 超时未完成的分片保留时长（小时）
+    max-chunks: 10000                                 # 单文件最大分片数（2MB/片 ≈ 20GB 上限）
