@@ -14,6 +14,9 @@ public class BehaviorProfileVO {
 
     private Integer userId;
 
+    /** 最近一次成功更新该用户行为特征的时间（毫秒） */
+    private Long updatedAt;
+
     /** 浏览院校次数 */
     private Long viewCount;
 

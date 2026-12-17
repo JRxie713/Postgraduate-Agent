@@ -376,7 +376,10 @@ class LearningCenterTest {
         clock.add(20);
         action(s, "heartbeat");
         String event = db.queryForObject("select event_id from study_outbox limit 1", String.class);
-        var pipeline = new LearningEventPipeline(db, mock(KafkaTemplate.class), redis, manager);
+        @SuppressWarnings("unchecked")
+        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
+        var pipeline = new LearningEventPipeline(db, kafka, redis, manager);
         pipeline.consume(event);
         pipeline.consume(event);
         assertEquals(20, db.queryForObject("select seconds from study_daily", Long.class));

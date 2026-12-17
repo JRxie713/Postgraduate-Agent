@@ -49,6 +49,12 @@ public class RecommendItemVO {
     /** 实时热度分 */
     private Double heatScore;
 
+    /** 行为兴趣分 0~100，与录取概率无关 */
+    private Double behaviorScore;
+
+    /** 同档排序分 */
+    private Double recommendationScore;
+
     /** 推荐理由 */
     private List<String> reasons;
 

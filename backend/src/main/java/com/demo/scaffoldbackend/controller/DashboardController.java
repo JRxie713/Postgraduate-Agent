@@ -59,6 +59,10 @@ public class DashboardController {
         if (student) {
             return Result.success(studentSummary(currentUserId()));
         }
+        return Result.success(adminSummary());
+    }
+
+    public Map<String, Object> adminSummary() {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("scope", "ADMIN");
         data.put("overview", overview().getData());
@@ -67,7 +71,65 @@ public class DashboardController {
         data.put("tasks", taskCompletion().getData());
         data.put("schools", schoolHot(5).getData());
         data.put("activities", activities(10).getData());
-        return Result.success(data);
+        data.put("management", managementStatistics());
+        return data;
+    }
+
+    /** 管理端统计只从持久化业务数据聚合，不把登录人数解释为在线人数。 */
+    private Map<String, Object> managementStatistics() {
+        LocalDate today = LocalDate.now();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put(
+            "todayNewUsers",
+            number(
+                "select count(*) from user where create_time>=? and create_time<?",
+                today.atStartOfDay(),
+                today.plusDays(1).atStartOfDay()
+            )
+        );
+
+        Map<String, Long> countsByDate = new LinkedHashMap<>();
+        jdbc.queryForList(
+            "select date(create_time) as registration_date, count(*) as total from user "
+                + "where create_time>=? and create_time<? group by date(create_time)",
+            today.minusDays(29).atStartOfDay(),
+            today.plusDays(1).atStartOfDay()
+        ).forEach(row ->
+            countsByDate.put(
+                String.valueOf(row.get("registration_date")),
+                ((Number) row.get("total")).longValue()
+            )
+        );
+        List<Map<String, Object>> registrations = new ArrayList<>();
+        for (int i = 29; i >= 0; i--) {
+            LocalDate day = today.minusDays(i);
+            registrations.add(
+                Map.of(
+                    "date",
+                    day.toString(),
+                    "count",
+                    countsByDate.getOrDefault(day.toString(), 0L)
+                )
+            );
+        }
+        result.put("registrations", registrations);
+        result.put(
+            "roles",
+            jdbc.queryForList(
+                "select coalesce(nullif(user_role,''),'UNKNOWN') as name, count(*) as `value` from user "
+                    + "group by coalesce(nullif(user_role,''),'UNKNOWN') order by `value` desc, name"
+            )
+        );
+        Map<String, Object> resources = new LinkedHashMap<>();
+        resources.put(
+            "schools",
+            count("select count(distinct school) from school_major where trim(school)<>''")
+        );
+        resources.put("majors", count("select count(*) from school_major"));
+        resources.put("questions", count("select count(*) from question_content"));
+        resources.put("policies", count("select count(*) from policy_notice"));
+        result.put("resources", resources);
+        return result;
     }
 
     private Map<String, Object> studentSummary(Integer userId) {

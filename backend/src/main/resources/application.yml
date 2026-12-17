@@ -9,6 +9,13 @@ spring:
       - optional:file:./.env[.properties]
       - optional:file:./backend/.env[.properties]
 
+  # 分片上传：单请求需容纳 2MB 分片
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 100MB
+      file-size-threshold: 1MB
+
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: ${DB_URL:jdbc:mysql://127.0.0.1:${DB_PORT:3380}/kaoyan?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
@@ -162,3 +169,10 @@ canal:
   # 拉取批大小与间隔
   batch-size: 100
   poll-interval-ms: 1000
+
+# 实时聊天分片上传配置
+chat:
+  upload:
+    chunk-dir: ${CHAT_CHUNK_DIR:./data/chat-chunks}
+    chunk-ttl-hours: 24
+    max-chunks: 10000

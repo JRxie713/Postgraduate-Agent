@@ -20,7 +20,7 @@
     </nav>
 
     <main class="sa-body">
-      <RecommendPanel v-show="active === 'recommend'" :user-id="userId" @compare="onCompare" />
+      <RecommendPanel :active="active === 'recommend'" v-show="active === 'recommend'" :user-id="userId" @compare="onCompare" />
       <ComparePanel v-show="active === 'compare'" :user-id="userId" :preselect="compareTarget" />
       <PolicyPanel v-show="active === 'policy'" :user-id="userId" />
       <FocusPanel v-show="active === 'focus'" :user-id="userId" />

@@ -15,6 +15,11 @@ import org.springframework.kafka.config.TopicBuilder;
 public class KafkaTopicConfig {
 
     @Bean
+    public NewTopic dashboardUpdatesTopic() {
+        return TopicBuilder.name("dashboard-updates").partitions(1).replicas(1).build();
+    }
+
+    @Bean
     public NewTopic studyCheckinTopic() {
         return TopicBuilder.name("study-checkin-topic")
                 .partitions(3)

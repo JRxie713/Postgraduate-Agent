@@ -17,6 +17,10 @@ backend/.env
 data/chat-files
 backend/data/chat-files
 
+# 聊天分片上传的临时分片（chat.upload.chunk-dir）
+data/chat-chunks
+backend/data/chat-chunks
+
 # 本机联调日志与临时脚本（含 JWT 密钥、WSL 转发脚本，禁止提交）
 logs/
 *.log

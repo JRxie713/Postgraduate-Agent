@@ -34,6 +34,22 @@ public class ChatProperties {
 
     private Oss oss = new Oss();
 
+    /** 分片上传（大文件断点续传）配置 */
+    private Upload upload = new Upload();
+
+    @Data
+    public static class Upload {
+
+        /** 分片临时目录：合并完成后写入 chat.storage，目录随即删除 */
+        private String chunkDir = "./data/chat-chunks";
+
+        /** 未完成分片保留时长（小时），超时由定时任务清理 */
+        private long chunkTtlHours = 24;
+
+        /** 单文件允许的最大分片数 */
+        private int maxChunks = 10000;
+    }
+
     @Data
     public static class Storage {
 

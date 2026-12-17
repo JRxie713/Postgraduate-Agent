@@ -147,6 +147,7 @@ public class SchoolHeatQueryService {
 
         BehaviorProfileVO vo = new BehaviorProfileVO();
         vo.setUserId(userId);
+        vo.setUpdatedAt(longOf(counters, "UPDATED_AT"));
         vo.setViewCount(longOf(counters, "VIEW"));
         vo.setSearchCount(longOf(counters, "SEARCH"));
         vo.setFavoriteCount(longOf(counters, "FAVORITE"));

@@ -4,6 +4,9 @@ import vue from '@vitejs/plugin-vue'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    rollupOptions: { output: { manualChunks: { charts: ['echarts/core', 'echarts/charts', 'echarts/components', 'echarts/renderers'] } } }
+  },
   server: {
     // 本地联调用普通 HTTP：localhost:5173，无需 HTTPS 证书与 hosts 映射
     host: 'localhost',

@@ -17,7 +17,7 @@ import {
   updateTaskStatus
 } from '../api/study'
 import { REFRESH_KEY, TOKEN_KEY } from '../api/http'
-import DashboardPanel from './DashboardPanel.vue'
+import AdminPlatformPanel from './AdminPlatformPanel.vue'
 import LearningCenter from '../features/learning/LearningCenter.vue'
 import MockExamHome from '../features/mock-exam/MockExamHome.vue'
 import SchoolAnalyticsPage from '../features/school-analytics/SchoolAnalyticsPage.vue'
@@ -55,7 +55,7 @@ const TAB_TITLES = {
   schoolAnalytics: '智能择校',
   user: '用户管理',
   rbac: '权限组',
-  dashboard: '数据大屏'
+  dashboard: '平台管理'
 }
 const currentTitle = computed(() => tab.value === 'dashboard' && isStudent.value ? '学习中心' : TAB_TITLES[tab.value] || '工作台')
 
@@ -843,8 +843,8 @@ onUnmounted(() => {
               @click="tab = 'dashboard'"
             >
               <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 17v-5m5 5V7m5 10v-8"/></svg></span>
-              <span class="nav-title">数据大屏</span>
-              <span class="nav-desc">{{ isAdmin ? '平台实时指标' : '我的学习数据' }}</span>
+              <span class="nav-title">平台管理</span>
+              <span class="nav-desc">用户与内容资源概览</span>
             </button>
           </div>
         </nav>
@@ -1303,8 +1303,8 @@ onUnmounted(() => {
           <MockExamHome :track-study="isStudent" />
         </section>
 
-        <!-- 数据大屏：管理员查看平台指标，学生仅查看本人学习数据 -->
-        <DashboardPanel v-else-if="tab === 'dashboard' && isAdmin" :is-admin="isAdmin" />
+        <!-- 平台管理：仅管理员可查看平台统计 -->
+        <AdminPlatformPanel v-else-if="tab === 'dashboard' && isAdmin" />
 
         <!-- 全文搜索（成员 1：联想提示 / 关键词高亮 / 错别字纠错 / 语义搜索） -->
         <section v-else-if="tab === 'search'">

@@ -34,17 +34,77 @@ export const recallMessage = (id) => request(`/chat/messages/${id}/recall`, { me
 export const getFileUrl = (id) => request(`/chat/files/${id}/url`)
 
 /**
- * multipart 上传不能复用 JSON 请求封装（FormData 需要浏览器自动带 boundary）
+ * 分片上传第一步：问服务端已收到哪些分片（断点续传的依据）
  */
-export async function uploadChatFile(sessionId, file) {
+export const checkChatChunks = ({ sessionId, fileId, fileName, totalChunks }) =>
+  request('/chat/files/chunk/check', {
+    method: 'POST',
+    body: { sessionId, fileId, fileName, totalChunks }
+  })
+
+/**
+ * 分片上传第二步：传单个分片
+ *
+ * 用 XHR 而不是 fetch，是因为只有 XHR 的 upload.onprogress 能拿到上传进度。
+ * 返回 { ok, code, message }；code === 409 表示服务端判定该片损坏（已删除），需要重传。
+ */
+export function uploadChatChunk({ sessionId, fileId, chunkIndex, chunk, chunkSha256, onProgress }) {
+  return new Promise((resolve) => {
+    const form = new FormData()
+    form.append('sessionId', String(sessionId))
+    form.append('fileId', fileId)
+    form.append('chunkIndex', String(chunkIndex))
+    if (chunkSha256) {
+      form.append('chunkSha256', chunkSha256)
+    }
+    form.append('file', chunk, `${fileId}-${chunkIndex}.part`)
+
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/chat/files/chunk/upload')
+    const token = localStorage.getItem(TOKEN_KEY)
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    }
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) {
+        onProgress(e.loaded, e.total)
+      }
+    }
+    xhr.onload = () => {
+      let body = null
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch (e) {
+        // 非 JSON 响应（例如网关错误页），下面统一按 HTTP 状态处理
+      }
+      resolve({
+        ok: xhr.status === 200 && !!body && body.code === 200,
+        code: body && body.code != null ? body.code : xhr.status,
+        message: (body && body.message) || `HTTP ${xhr.status}`
+      })
+    }
+    xhr.onerror = () => resolve({ ok: false, code: 0, message: '网络异常，分片上传失败' })
+    xhr.send(form)
+  })
+}
+
+/**
+ * 分片上传第三步：合并分片，返回附件元数据（含 fileId，用于随后发消息）
+ */
+export async function mergeChatChunks({ sessionId, fileId, fileName, totalChunks, contentType }) {
   const token = localStorage.getItem(TOKEN_KEY)
   const form = new FormData()
   form.append('sessionId', String(sessionId))
-  form.append('file', file)
+  form.append('fileId', fileId)
+  form.append('fileName', fileName)
+  form.append('totalChunks', String(totalChunks))
+  if (contentType) {
+    form.append('contentType', contentType)
+  }
 
   let res
   try {
-    res = await fetch('/api/chat/files', {
+    res = await fetch('/api/chat/files/chunk/merge', {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: form
@@ -55,6 +115,6 @@ export async function uploadChatFile(sessionId, file) {
   try {
     return await res.json()
   } catch (e) {
-    return { code: res.status, message: `上传失败（HTTP ${res.status}）` }
+    return { code: res.status, message: `合并分片失败（HTTP ${res.status}）` }
   }
 }
