@@ -121,6 +121,9 @@ public class DashboardEvents {
                 }
                 client.lastSent = now;
             } catch (Exception failure) {
+                if (failure instanceof RuntimeException) {
+                    log.warn("大屏数据快照推送失败", failure);
+                }
                 clients.remove(client.emitter);
                 client.emitter.completeWithError(failure);
             }

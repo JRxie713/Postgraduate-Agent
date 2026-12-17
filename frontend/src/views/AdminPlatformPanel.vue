@@ -1,10 +1,17 @@
 <script setup>
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { request } from '../api/http'
+import AdminLogPanel from '../components/AdminLogPanel.vue'
 import { subscribeDashboard, streamStatusText } from '../api/dashboardStream'
 
 const EChart = defineAsyncComponent(() => import('../components/EChart.vue'))
 
+const logPanel = ref(null)
+const errorCount = ref(0)
+function openErrors() {
+  logPanel.value?.showErrors()
+  document.querySelector('.logs')?.scrollIntoView({ behavior: 'smooth' })
+}
 const data = ref(null)
 const loading = ref(false)
 const error = ref('')
@@ -150,14 +157,6 @@ const resourceItems = computed(() => [
   { name: '题库题目', value: resources.value.questions, unit: '道', note: '原始题目内容' },
   { name: '政策资讯', value: resources.value.policies, unit: '篇', note: '已入库资讯' }
 ])
-const activities = computed(() =>
-  (data.value?.activities || []).slice(0, 6).map(text => {
-    const separator = text.indexOf(' · ')
-    return separator < 0
-      ? { time: '', text }
-      : { time: text.slice(0, separator).replace('T', ' '), text: text.slice(separator + 3) }
-  })
-)
 async function refresh() {
   if (loading.value || disposed) return
   loading.value = true
@@ -229,6 +228,7 @@ onBeforeUnmount(() => {
         <p>用户规模、内容资源与平台使用概况</p>
       </div>
       <div class="header-actions">
+        <button @click="openErrors">异常日志 · 今日 {{ errorCount }}</button>
         <span class="updated">{{ updatedAt ? `更新于 ${updatedAt}` : '等待首次更新' }}</span>
         <span class="updated" role="status">{{ streamStatusText[streamStatus] }}</span>
         <label class="auto-refresh"><input v-model="automatic" type="checkbox" />实时推送</label>
@@ -328,25 +328,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </article>
-        <article class="panel">
-          <div class="panel-heading">
-            <div>
-              <h3>最近业务动态</h3>
-              <p>最近记录的登录及业务事件</p>
-            </div>
-            <span class="badge">最近 {{ activities.length }} 条</span>
-          </div>
-          <ul v-if="activities.length" class="activity-list">
-            <li v-for="(item, index) in activities" :key="index">
-              <span class="activity-dot"></span>
-              <div>
-                <p>{{ item.text }}</p>
-                <time>{{ item.time }}</time>
-              </div>
-            </li>
-          </ul>
-          <div v-else class="empty">暂无业务动态</div>
-        </article>
+        <AdminLogPanel ref="logPanel" :revision="data" @count="errorCount = $event" />
       </div>
     </template>
   </section>
