@@ -50,6 +50,10 @@
       <p v-if="error" class="sa-error">{{ error }}</p>
     </div>
 
+    <p class="sa-stream" :class="streamState" role="status" aria-live="polite">
+      {{ streamMessage }}
+      <span v-if="criteria"> · 最近结果 {{ timeLabel(lastPush) }} · 最近心跳 {{ timeLabel(lastHeartbeat) }} · 行为特征 {{ timeLabel(featureUpdatedAt) }}</span>
+    </p>
     <div v-if="result" class="sa-card">
       <div class="sa-card-head">
         <div>
@@ -102,7 +106,7 @@
               <span>上岸概率 {{ percent(item.probabilityLow) }} ~ {{ percent(item.probabilityHigh) }}</span>
               <div class="sa-bar"><i :style="{ width: percent(item.probabilityHigh) }"></i></div>
             </div>
-            <div class="sa-heat-line">今日热度 {{ item.heatScore }}（埋点流式计算）</div>
+            <div class="sa-heat-line">今日热度 {{ item.heatScore }} · 行为兴趣 {{ item.behaviorScore || 0 }} / 100</div>
             <ul class="sa-reasons">
               <li v-for="reason in item.reasons" :key="reason">{{ reason }}</li>
             </ul>
@@ -164,18 +168,56 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { behaviorProfile, recommendSchools, schoolOptions } from '../api'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { recommendSchools, schoolOptions } from '../api'
+import { startRecommendationStream } from '../recommendationStream'
 import { track, trackStayOnLeave } from '../track'
 
 const props = defineProps({
-  userId: { type: [Number, String], default: null }
+  userId: { type: [Number, String], default: null },
+  active: { type: Boolean, default: true }
 })
 const emit = defineEmits(['compare'])
 
 const regions = ref([])
+const streamState = ref('idle')
+const streamMessage = ref('生成方案后，将按近期行为实时更新推荐')
+const lastPush = ref(0)
+const lastHeartbeat = ref(0)
+const featureUpdatedAt = ref(0)
+const criteria = ref(null)
+let stopStream = null, disposed = false, submission = 0
+function stopPush() { stopStream?.(); stopStream = null }
+function syncPush() {
+  stopPush()
+  if (disposed || !criteria.value || !props.userId) return
+  if (document.hidden || !props.active) {
+    streamState.value = 'paused'
+    streamMessage.value = '页面已暂停推送，返回后自动同步最新结果'
+    return
+  }
+  stopStream = startRecommendationStream(criteria.value, {
+    onResult: (payload) => {
+      result.value = payload.result
+      lastPush.value = payload.updatedAt
+      featureUpdatedAt.value = payload.featureUpdatedAt
+    },
+    onStatus: (state, message) => { streamState.value = state; streamMessage.value = message },
+    onHeartbeat: (payload) => { lastHeartbeat.value = payload.at; featureUpdatedAt.value = payload.featureUpdatedAt }
+  })
+}
+watch(() => props.active, syncPush)
+watch(() => props.userId, () => {
+  stopPush(); submission++; criteria.value = null; result.value = null; favorites.clear()
+  loading.value = false
+  lastPush.value = 0; lastHeartbeat.value = 0; featureUpdatedAt.value = 0
+  streamState.value = 'idle'; streamMessage.value = '生成方案后，将按近期行为实时更新推荐'
+})
+function timeLabel(value) { return value ? new Date(value).toLocaleTimeString('zh-CN') : '暂无' }
+
 
 onMounted(async () => {
+  document.addEventListener('visibilitychange', syncPush)
   try {
     const res = await schoolOptions()
     if (res.code === 200) {
@@ -222,18 +264,30 @@ async function submit() {
     error.value = '请填写目标专业与预估分数'
     return
   }
+  stopPush()
+  criteria.value = null
+  streamState.value = 'connecting'
+  streamMessage.value = '正在生成新方案，旧结果暂时保留'
+  const requestId = ++submission
+  const requested = { ...form, userId: props.userId, limit: 5 }
   error.value = ''
   loading.value = true
   track(props.userId, 'SEARCH', { majorName: form.major, page: 'recommend' })
   try {
-    const res = await recommendSchools({ ...form, userId: props.userId, limit: 5 })
+    const res = await recommendSchools(requested)
+    if (disposed || requestId !== submission) return
     if (res.code === 200) {
       result.value = res.data
+      criteria.value = requested
+      syncPush()
     } else {
       error.value = res.message || '推荐失败'
+      streamState.value = 'stale'; streamMessage.value = '新方案生成失败，请重试'
     }
   } catch {
+    if (disposed || requestId !== submission) return
     error.value = '请求异常，请确认后端已启动'
+    streamState.value = 'stale'; streamMessage.value = '请求中断，请重试'
   } finally {
     loading.value = false
   }
@@ -247,7 +301,7 @@ function toggleFavorite(item) {
     favorites.add(item.school)
     track(props.userId, 'FAVORITE', { schoolName: item.school, majorName: item.major, region: item.region, page: 'recommend' })
   }
-  refreshProfile()
+  // 画像与推荐结果由聚合完成后的推送统一更新。
 }
 
 function addCompare(item) {
@@ -284,24 +338,18 @@ function closeDetail() {
     clearInterval(dwellTimer)
     dwellTimer = null
   }
-  refreshProfile()
+  // 画像与推荐结果由聚合完成后的推送统一更新。
 }
 
 onBeforeUnmount(() => {
+  disposed = true
+  submission++
+  stopPush()
+  document.removeEventListener('visibilitychange', syncPush)
   if (detail.value) {
     closeDetail()
   }
 })
-
-async function refreshProfile() {
-  if (!props.userId) {
-    return
-  }
-  const res = await behaviorProfile(props.userId)
-  if (res.code === 200 && result.value) {
-    result.value.profile = res.data
-  }
-}
 
 function percent(value) {
   if (value === null || value === undefined) {
@@ -645,4 +693,10 @@ function percent(value) {
   font-size: 11px;
   color: #8a9099;
 }
+</style>
+
+<style scoped>
+.sa-stream { padding: 12px 16px; border-radius: 10px; background: #eef2ff; color: #465580; font-size: 12px; line-height: 1.8; }
+.sa-stream.live { background: #ebf8f3; color: #16785e; }
+.sa-stream.stale, .sa-stream.auth { background: #fff1e5; color: #9b4c13; }
 </style>

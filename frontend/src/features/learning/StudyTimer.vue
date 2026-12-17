@@ -92,6 +92,7 @@ function leave() {
     sessionAction(session.value.id, ownerToken, 'pause', true)
   }
 }
+// 监听页面隐藏事件
 function visibilityChanged() {
   if (document.hidden) action('pause', true)
   else if (props.automatic && !props.stop && props.enabled && session.value?.status !== 'ENDED')
@@ -137,6 +138,7 @@ onMounted(async () => {
   tick = setInterval(() => {
     now.value = Date.now()
   }, 1000)
+  // 前端每 20 秒请求一次心跳
   pulse = setInterval(() => {
     if (running.value && !busy.value) action('heartbeat')
     else if (
@@ -159,6 +161,7 @@ onMounted(async () => {
   if (row?.source === props.source && row.business_id === props.businessId) accept(row)
   if (props.automatic) start()
 })
+// 离开组件时清理定时器并暂停
 onBeforeUnmount(() => {
   disposed = true
   clearInterval(tick)

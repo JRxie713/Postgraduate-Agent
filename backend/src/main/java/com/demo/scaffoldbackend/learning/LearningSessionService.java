@@ -38,6 +38,7 @@ public class LearningSessionService {
         this.clock = clock;
     }
 
+    // 添加用户行锁
     void lock(int userId) {
         db.update("insert ignore into study_profile(user_id) values (?)", userId);
         db.queryForObject("select user_id from study_profile where user_id=? for update", Integer.class, userId);
@@ -153,6 +154,7 @@ public class LearningSessionService {
                 now = checkpoint;
             }
         }
+        // 后端根据检查点计算时长
         long end =
             "RUNNING".equals(row.get("status")) && !"suspend".equals(action)
                 ? StudyTime.confirmedEnd(checkpoint, now, deadline)

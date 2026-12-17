@@ -113,7 +113,7 @@ public class LearningStatisticsService {
             "records",
             db.queryForList(
                 "select id,source,subject,business_id,status,started_ms,total_seconds from study_session"
-                    + " where user_id=? order by started_ms desc limit 20",
+                    + " where user_id=? order by started_ms desc limit 15",
                 userId
             )
         );
@@ -173,6 +173,7 @@ public class LearningStatisticsService {
             long students = value("select count(distinct user_id) from study_segment where study_date=?", date);
             Long cached = redis.opsForZSet().size(key);
             if (pending == 0 && cached != null && cached == students && students > 0) {
+                // 读取排行榜，按秒数排序
                 var scores = redis.opsForZSet().reverseRangeWithScores(key, 0, 9);
                 if (scores != null && !scores.isEmpty()) {
                     List<Map<String, Object>> result = new ArrayList<>();

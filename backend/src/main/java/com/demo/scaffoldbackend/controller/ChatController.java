@@ -5,11 +5,14 @@ import com.demo.scaffoldbackend.common.exception.BusinessException;
 import com.demo.scaffoldbackend.common.result.Result;
 import com.demo.scaffoldbackend.config.ChatProperties;
 import com.demo.scaffoldbackend.dto.ChatAddMembersDTO;
+import com.demo.scaffoldbackend.dto.ChatChunkCheckDTO;
 import com.demo.scaffoldbackend.dto.ChatGroupSessionDTO;
 import com.demo.scaffoldbackend.dto.ChatPrivateSessionDTO;
 import com.demo.scaffoldbackend.dto.ChatReadDTO;
+import com.demo.scaffoldbackend.service.ChatChunkService;
 import com.demo.scaffoldbackend.service.ChatFileService;
 import com.demo.scaffoldbackend.service.ChatService;
+import com.demo.scaffoldbackend.vo.ChatChunkCheckVO;
 import com.demo.scaffoldbackend.vo.ChatContactVO;
 import com.demo.scaffoldbackend.vo.ChatFileUrlVO;
 import com.demo.scaffoldbackend.vo.ChatFileVO;
@@ -50,6 +53,7 @@ public class ChatController {
 
     private final ChatService chatService;
     private final ChatFileService chatFileService;
+    private final ChatChunkService chatChunkService;
     private final ChatWsTicketService ticketService;
     private final ChatProperties properties;
 
@@ -140,6 +144,50 @@ public class ChatController {
     @GetMapping("/files/{fileId}/url")
     public Result<ChatFileUrlVO> fileUrl(Authentication authentication, @PathVariable Long fileId) {
         return Result.success(chatFileService.url(currentUserId(authentication), fileId));
+    }
+
+    /**
+     * 分片上传第一步：问服务端「哪些片已经有了」，前端跳过这些片即实现断点续传
+     */
+    @PostMapping("/files/chunk/check")
+    public Result<ChatChunkCheckVO> chunkCheck(Authentication authentication,
+                                               @RequestBody ChatChunkCheckDTO dto) {
+        return Result.success(chatChunkService.check(currentUserId(authentication),
+                dto.getSessionId(), dto.getFileId(), dto.getTotalChunks()));
+    }
+
+    /**
+     * 分片上传第二步：上传单个分片
+     *
+     * 服务端会重算 SHA-256 与前端传来的比对：对得上收下，对不上返回 409 并删除坏片，前端重传该片
+     */
+    @PostMapping("/files/chunk/upload")
+    public Result<Integer> chunkUpload(Authentication authentication,
+                                       @RequestParam Long sessionId,
+                                       @RequestParam String fileId,
+                                       @RequestParam Integer chunkIndex,
+                                       @RequestParam(required = false) String chunkSha256,
+                                       @RequestParam("file") MultipartFile file) {
+        boolean verified = chatChunkService.saveChunk(currentUserId(authentication),
+                sessionId, fileId, chunkIndex, file, chunkSha256);
+        if (!verified) {
+            return Result.error(409, "第 " + chunkIndex + " 片校验失败，请重传");
+        }
+        return Result.success(chunkIndex);
+    }
+
+    /**
+     * 分片上传第三步：合并分片并落库，返回附件元数据（前端随后用 fileId 发消息）
+     */
+    @PostMapping("/files/chunk/merge")
+    public Result<ChatFileVO> chunkMerge(Authentication authentication,
+                                         @RequestParam Long sessionId,
+                                         @RequestParam String fileId,
+                                         @RequestParam String fileName,
+                                         @RequestParam Integer totalChunks,
+                                         @RequestParam(required = false) String contentType) {
+        return Result.success(chatChunkService.merge(currentUserId(authentication),
+                sessionId, fileId, fileName, totalChunks, contentType));
     }
 
     /**

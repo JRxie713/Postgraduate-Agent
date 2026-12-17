@@ -495,6 +495,7 @@ public class HeatAggregatorService {
                 redis.opsForZSet().incrementScore(schoolKey, touch.getKey(), touch.getValue());
             }
             redis.expire(schoolKey, java.time.Duration.ofDays(2));
+            redis.opsForHash().put(counterKey, "UPDATED_AT", String.valueOf(System.currentTimeMillis()));
         }
     }
 

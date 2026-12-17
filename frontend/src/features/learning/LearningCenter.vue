@@ -1,7 +1,12 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { subscribeDashboard, streamStatusText } from '../../api/dashboardStream'
+import { learningCharts } from './chartOptions'
 import { duration, learningSummary, saveGoal, sessionAction, sourceNames } from './api'
 
+const EChart = defineAsyncComponent(() => import('../../components/EChart.vue'))
+const charts = computed(() => data.value ? learningCharts(data.value, days.value) : null)
+const updatedAt = ref(null)
 const emit = defineEmits(['navigate'])
 const data = ref(null)
 const days = ref(7)
@@ -11,20 +16,16 @@ const goal = ref(60)
 const editingGoal = ref(false)
 const saving = ref(false)
 const sourceFilter = ref('')
-let interval,
-  disposed = false
+const streamStatus = ref('connecting')
+let stopStream
+let disposed = false
+let revision = 0
+// Record badges still use source colors independently of the ECharts series.
 const sourceColors = { PRACTICE: '#4968e8', INTERVIEW: '#15a88b', MOCK: '#e7a142' }
 const progress = computed(() =>
   data.value
     ? Math.min(100, Math.floor((data.value.todaySeconds / (data.value.goalMinutes * 60)) * 100))
     : 0
-)
-const maxSeconds = computed(() =>
-  Math.max(
-    (data.value?.goalMinutes || 60) * 60,
-    ...(data.value?.trend || []).map((x) => x.seconds),
-    1
-  )
 )
 const accuracy = computed(() =>
   data.value?.practice.answered
@@ -68,10 +69,6 @@ const calendarCells = computed(() => {
 const subjectTotal = computed(() =>
   (data.value?.subjects || []).reduce((sum, subject) => sum + Number(subject.seconds), 0)
 )
-const subjectMax = computed(() =>
-  Math.max(1, ...(data.value?.subjects || []).map((subject) => Number(subject.seconds)))
-)
-const subjectColors = ['#5965e9', '#21aa93', '#efa640', '#9a7ae8', '#4ca6d9']
 async function shiftCalendar(step) {
   if (loading.value) return
   const [year, month] = calendarMonth.value.split('-').map(Number)
@@ -97,18 +94,29 @@ function stateLabel(status) {
 async function load() {
   if (loading.value || document.hidden) return
   loading.value = true
+  const requestedRevision = revision
+  const requestedDays = days.value
+  const requestedMonth = calendarMonth.value
   try {
     const res = await learningSummary(days.value, calendarMonth.value)
-    if (disposed) return
+    if (
+      disposed ||
+      requestedRevision !== revision ||
+      requestedDays !== days.value ||
+      requestedMonth !== calendarMonth.value
+    ) {
+      return
+    }
     if (res.code !== 200) {
       error.value = res.message || '学习数据加载失败'
       return
     }
     data.value = res.data
+    updatedAt.value = new Date().toLocaleTimeString('zh-CN')
     if (!editingGoal.value) goal.value = res.data.goalMinutes
     error.value = ''
   } catch {
-    error.value = '学习数据加载失败，请稍后重试'
+    if (!disposed && requestedRevision === revision) error.value = '学习数据加载失败，请稍后重试'
   } finally {
     loading.value = false
   }
@@ -144,15 +152,30 @@ async function finishCurrent() {
     saving.value = false
   }
 }
+function connectStream() {
+  stopStream?.()
+  stopStream = subscribeDashboard({
+    url: `/api/realtime/learning?days=${days.value}&month=${encodeURIComponent(calendarMonth.value)}`,
+    onSnapshot(snapshot) {
+      if (disposed) return
+      revision++
+      data.value = snapshot
+      updatedAt.value = new Date().toLocaleTimeString('zh-CN')
+      if (!editingGoal.value) goal.value = snapshot.goalMinutes
+      error.value = ''
+    },
+    onStatus(status) {
+      streamStatus.value = status
+    }
+  })
+}
+watch([days, calendarMonth], connectStream)
 onMounted(() => {
-  load()
-  interval = setInterval(load, 15000)
-  document.addEventListener('visibilitychange', load)
+  connectStream()
 })
 onBeforeUnmount(() => {
   disposed = true
-  clearInterval(interval)
-  document.removeEventListener('visibilitychange', load)
+  stopStream?.()
 })
 </script>
 
@@ -170,6 +193,7 @@ onBeforeUnmount(() => {
         >{{ loading ? '更新中…' : '刷新数据' }}</button
       >
     </header>
+    <p class="lc-muted" role="status">{{ error ? '数据更新中断，当前显示上次结果' : loading ? '正在同步学习数据…' : streamStatusText[streamStatus] }}<span v-if="updatedAt"> · 最近成功更新 {{ updatedAt }}</span></p>
     <p
       v-if="error"
       class="lc-alert"
@@ -189,13 +213,10 @@ onBeforeUnmount(() => {
             ><h3>{{ minutes(data.todaySeconds) }}<small>分钟</small></h3
             ><p>已保存的有效学习时间 · 北京时间</p></div
           >
-          <div
-            class="lc-progress"
-            :style="{ '--progress': `${progress}%` }"
-            ><div
-              ><strong>{{ progress }}%</strong><span>今日目标</span></div
-            ></div
-          >
+          <div class="lc-echart-progress">
+            <EChart :option="charts.progress" label="今日学习目标进度" />
+            <div><strong>{{ progress }}%</strong><span>今日目标</span></div>
+          </div>
           <div class="lc-goal"
             ><span>{{
               data.achieved
@@ -319,17 +340,7 @@ onBeforeUnmount(() => {
             >
             <div class="lc-exam-result"
               ><h4>最近模考成绩</h4>
-              <div
-                v-if="data.mockScores.length"
-                class="lc-scores"
-              >
-                <div
-                  v-for="exam in [...data.mockScores].reverse()"
-                  :key="exam.id"
-                  ><strong>{{ exam.score ?? '—' }}</strong
-                  ><span>#{{ exam.id }}</span></div
-                >
-              </div>
+              <EChart v-if="data.mockScores.length" :option="charts.scores" label="最近模考成绩轨迹" style="height: 150px" />
               <p
                 v-else
                 class="lc-muted"
@@ -342,27 +353,8 @@ onBeforeUnmount(() => {
               class="lc-source-section"
               aria-label="今日学习构成"
               ><h4 class="lc-section-title">今日学习构成</h4
-              ><div class="lc-source-list"
-                ><div
-                  v-for="(name, source) in sourceNames"
-                  :key="source"
-                  class="lc-source"
-                  ><div
-                    ><span :style="{ background: sourceColors[source] }"></span><b>{{ name }}</b
-                    ><strong
-                      >{{
-                        minutes(data.sources.find((x) => x.source === source)?.seconds || 0)
-                      }}
-                      分钟</strong
-                    ></div
-                  ><div class="lc-track"
-                    ><i
-                      :style="{
-                        width: `${data.todaySeconds ? ((data.sources.find((x) => x.source === source)?.seconds || 0) / data.todaySeconds) * 100 : 0}%`,
-                        background: sourceColors[source]
-                      }"
-                    ></i></div></div></div
-              ><p
+              ><EChart :option="charts.sources" label="今日学习构成，单位分钟" />
+              <p
                 v-if="!data.todaySeconds"
                 class="lc-muted"
                 >开始计时后，这里会显示今天的学习分布。</p
@@ -375,40 +367,9 @@ onBeforeUnmount(() => {
                 ><h4>近 {{ days }} 天科目投入</h4
                 ><span class="lc-muted">共 {{ minutes(subjectTotal) }} 分钟</span></div
               >
-              <div
-                v-if="data.subjects.length"
-                class="lc-subject-chart"
-                role="list"
-                :aria-label="`近 ${days} 天各科目学习时长`"
-              >
-                <div
-                  v-for="(subject, index) in data.subjects"
-                  :key="subject.subject"
-                  class="lc-subject-row"
-                  role="listitem"
-                  :title="`${subject.subject}：${minutes(subject.seconds)} 分钟`"
-                >
-                  <span class="lc-subject-name">{{ subject.subject }}</span>
-                  <div class="lc-subject-track"
-                    ><span
-                      :style="{
-                        width: `${(Number(subject.seconds) / subjectMax) * 100}%`,
-                        background: subjectColors[index % subjectColors.length]
-                      }"
-                    ></span
-                  ></div>
-                  <div class="lc-subject-value"
-                    ><b>{{ minutes(subject.seconds) }} <small>分钟</small></b
-                    ><span
-                      >{{
-                        subjectTotal
-                          ? ((Number(subject.seconds) / subjectTotal) * 100).toFixed(1)
-                          : 0
-                      }}%</span
-                    ></div
-                  >
-                </div>
-              </div>
+              <EChart v-if="data.subjects.length" :option="charts.subjects"
+                :style="{ height: Math.max(180, data.subjects.length * 34) + 'px' }"
+                :label="`近 ${days} 天各科目学习时长，单位分钟`" />
               <p
                 v-else
                 class="lc-muted"
@@ -439,32 +400,7 @@ onBeforeUnmount(() => {
                   ></div
                 ></div
               >
-              <div
-                class="lc-chart"
-                role="img"
-                :aria-label="`近 ${days} 天学习时长柱状图`"
-              >
-                <div
-                  v-for="point in data.trend"
-                  :key="point.date"
-                  class="lc-column"
-                  :title="`${point.date}：${minutes(point.seconds)} 分钟${point.achieved ? '，已达标' : ''}`"
-                >
-                  <div class="lc-bar-track"
-                    ><span
-                      class="lc-bar"
-                      :class="{ achieved: point.achieved }"
-                      :style="{
-                        height: `${Math.max(point.seconds ? 2 : 0, (point.seconds / maxSeconds) * 100)}%`
-                      }"
-                    ></span></div
-                  ><small>{{
-                    days === 7 || point.date.endsWith('01') || point === data.trend.at(-1)
-                      ? point.date.slice(5)
-                      : '·'
-                  }}</small>
-                </div>
-              </div>
+              <EChart :option="charts.trend" :label="`近 ${days} 天学习时长柱状图`" />
               <div class="lc-chart-foot"
                 ><span
                   >峰值 {{ minutes(Math.max(...data.trend.map((x) => x.seconds), 0)) }} 分钟</span
@@ -547,7 +483,7 @@ onBeforeUnmount(() => {
         <article class="lc-card lc-records"
           ><div class="lc-card-head"
             ><div
-              ><h3>最近学习记录</h3><p class="lc-muted">最近 20 次计时 · 暂停时间不计入学习</p></div
+              ><h3>最近学习记录</h3><p class="lc-muted">最近 15 次计时 · 暂停时间不计入学习</p></div
             ><select
               v-model="sourceFilter"
               aria-label="按学习来源筛选"
@@ -615,7 +551,7 @@ onBeforeUnmount(() => {
         >
       </div>
       <footer class="lc-footer"
-        ><span>最后更新 {{ new Date(data.updatedAt).toLocaleTimeString('zh-CN') }} · 自动刷新</span
+        ><span>最后更新 {{ new Date(data.updatedAt).toLocaleTimeString('zh-CN') }} · 实时推送</span
         ><span>{{
           data.pendingEvents
             ? `学习记录已保存，${data.pendingEvents} 条统计事件同步中`
@@ -1724,4 +1660,14 @@ button:disabled {
     max-height: 31px;
   }
 }
+</style>
+
+<style scoped>
+.lc-echart-progress { position: relative; width: 105px; height: 105px; }
+.lc-echart-progress .echart { height: 105px; }
+.lc-echart-progress > div:last-child { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+.lc-echart-progress strong { font-size: 21px; }
+.lc-echart-progress span { font-size: 11px; color: #65718b; }
+.lc-analysis-grid > *, .lc-history-grid > *, .lc-exam-result { min-width: 0; }
+@media (min-width: 1800px) { .learning-center { max-width: 1800px; font-size: 17px; } }
 </style>

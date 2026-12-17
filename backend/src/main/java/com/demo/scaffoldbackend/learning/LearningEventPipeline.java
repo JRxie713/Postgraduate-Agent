@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.time.Duration;
+import com.demo.scaffoldbackend.dashboard.DashboardEvents;
 
 /** Transactional outbox + at-least-once delivery + idempotent absolute projections. */
 @Component
@@ -39,6 +40,7 @@ public class LearningEventPipeline {
         this.tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
+    // 定时将学习时长事件从数据库中取出并发送到 Kafka
     @Scheduled(fixedDelay = 5000, initialDelay = 15000)
     public void publish() {
         try {
@@ -69,6 +71,11 @@ public class LearningEventPipeline {
         }
     }
 
+    /**
+     * 消费 Kafka 中的学习时长事件，更新用户的学习时长，并更新 consumed_event 表。
+     * 消费者组：learning-center-v1
+     * 消费者工厂：learningKafkaFactory
+     */
     @KafkaListener(
         topics = LearningKafkaConfig.TOPIC,
         groupId = "learning-center-v1",
@@ -76,6 +83,7 @@ public class LearningEventPipeline {
     )
     public void consume(String eventId) {
         Map<String, Object> projection = tx.execute(status -> {
+            // 获取学习时长事件
             var events = db.queryForList("select user_id,study_date from study_outbox where event_id=?", eventId);
             if (events.isEmpty()) {
                 throw new IllegalStateException("Unknown learning event: " + eventId);
@@ -108,7 +116,7 @@ public class LearningEventPipeline {
             return;
         }
         String key = "learning:rank:" + projection.get("study_date");
-        // ZADD GT prevents another instance/replay overwriting a newer absolute total.
+        // 把用户ID和当天累计秒数写进 Redis
         redis.execute(
             new org.springframework.data.redis.core.script.DefaultRedisScript<>(
                 "local old=redis.call('zscore',KEYS[1],ARGV[1]);"
@@ -121,5 +129,7 @@ public class LearningEventPipeline {
             String.valueOf(projection.get("seconds"))
         );
         redis.expire(key, Duration.ofDays(32));
+        // Notify only after both durable statistics and the ranking projection are updated.
+        kafka.send(DashboardEvents.TOPIC, "snapshot", "changed").join();
     }
 }

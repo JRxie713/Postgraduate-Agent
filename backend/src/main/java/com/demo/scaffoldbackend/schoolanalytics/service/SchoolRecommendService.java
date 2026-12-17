@@ -8,6 +8,7 @@ import com.demo.scaffoldbackend.schoolanalytics.dto.RecommendQueryDTO;
 import com.demo.scaffoldbackend.schoolanalytics.dto.SchoolCompareDTO;
 import com.demo.scaffoldbackend.schoolanalytics.support.SchoolCatalog;
 import com.demo.scaffoldbackend.schoolanalytics.vo.RecommendItemVO;
+import com.demo.scaffoldbackend.schoolanalytics.vo.BehaviorProfileVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.RecommendResultVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SchoolCompareVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SchoolOptionVO;
@@ -60,6 +61,7 @@ public class SchoolRecommendService {
             throw new BusinessException(404, "暂无该专业的院校数据，请先在 school_major 中维护");
         }
 
+        BehaviorProfileVO profile = dto.getUserId() == null ? null : heatQueryService.profile(dto.getUserId());
         int riskShift = riskShift(dto.getRiskPreference());
         int limit = dto.getLimit() == null ? 5 : Math.max(1, Math.min(dto.getLimit(), 10));
 
@@ -88,6 +90,7 @@ public class SchoolRecommendService {
             }
 
             RecommendItemVO item = buildItem(row, level, region, dto.getScore(), riskShift);
+            personalize(item, profile);
             switch (item.getRiskLevel()) {
                 case "冲" -> rush.add(item);
                 case "稳" -> steady.add(item);
@@ -96,9 +99,12 @@ public class SchoolRecommendService {
             }
         }
 
-        rush.sort(Comparator.comparing(RecommendItemVO::getProbabilityHigh).reversed());
-        steady.sort(Comparator.comparing(RecommendItemVO::getProbabilityHigh).reversed());
-        safe.sort(Comparator.comparing(RecommendItemVO::getProbabilityHigh).reversed());
+        rush.sort(Comparator.comparing(RecommendItemVO::getRecommendationScore).reversed()
+                .thenComparing(RecommendItemVO::getSchool));
+        steady.sort(Comparator.comparing(RecommendItemVO::getRecommendationScore).reversed()
+                .thenComparing(RecommendItemVO::getSchool));
+        safe.sort(Comparator.comparing(RecommendItemVO::getRecommendationScore).reversed()
+                .thenComparing(RecommendItemVO::getSchool));
 
         RecommendResultVO vo = new RecommendResultVO();
         vo.setRush(clip(rush, limit));
@@ -108,13 +114,36 @@ public class SchoolRecommendService {
         vo.setGeneratedAt(LocalDateTime.now(ZONE));
         vo.setStrategyNote("按「预估分 - 复试线」分差、报录比修正与风险偏好（"
                 + labelOf(dto.getRiskPreference()) + "）分层；热度分来自埋点流式计算，仅作扎堆提示。");
-        if (dto.getUserId() != null) {
-            vo.setProfile(heatQueryService.profile(dto.getUserId()));
-        }
+        vo.setProfile(profile);
+        vo.setStrategyNote(vo.getStrategyNote() + " 同档内结合浏览、收藏、对比和停留兴趣排序，不改变分档与概率。");
         log.info("择校推荐完成：major={}, score={}, region={}, 冲{} 稳{} 保{}",
                 dto.getMajor(), dto.getScore(), dto.getRegion(),
                 vo.getRush().size(), vo.getSteady().size(), vo.getSafe().size());
         return vo;
+    }
+
+    /** 行为只影响同档排序，不能把关注度解释成录取概率。 */
+    void personalize(RecommendItemVO item, BehaviorProfileVO profile) {
+        double interest = 0D;
+        if (profile != null && profile.getTopSchools() != null) {
+            for (BehaviorProfileVO.TopSchool school : profile.getTopSchools()) {
+                double weight = Math.max(0D, school.getScore() == null ? 0D : school.getScore());
+                if (item.getSchool().equals(school.getSchool())) {
+                    interest += weight;
+                } else if (!"其他".equals(item.getRegion())
+                        && item.getRegion().equals(SchoolCatalog.regionOf(school.getSchool()))) {
+                    interest += weight * 0.2D;
+                }
+            }
+        }
+        double affinity = Math.min(1D, interest / 20D);
+        item.setBehaviorScore(Math.round(affinity * 1000D) / 10D);
+        item.setRecommendationScore(item.getProbabilityHigh() * 0.75D + affinity * 0.25D);
+        if (interest > 0D) {
+            List<String> explanations = new ArrayList<>(item.getReasons());
+            explanations.add("结合你近期浏览、收藏、对比与停留形成的院校及地区兴趣，在同档内优先展示");
+            item.setReasons(explanations);
+        }
     }
 
     /** 院校横向对比 */

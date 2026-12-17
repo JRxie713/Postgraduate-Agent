@@ -195,6 +195,8 @@ async function onAddMembers(memberIds) {
             ref="composerRef"
             :disabled="!chat.connected"
             :uploading="chat.uploading"
+            :progress="chat.uploadPercent"
+            :stage="chat.uploadStage"
             @send-text="onSendText"
             @send-file="onSendFile"
             @typing="sendTyping"
