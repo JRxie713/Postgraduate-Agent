@@ -25,6 +25,12 @@ import java.time.Duration;
 @Service
 public class AiChatClient {
 
+    private final com.demo.scaffoldbackend.security.SsrfGuard ssrfGuard;
+
+    public AiChatClient(com.demo.scaffoldbackend.security.SsrfGuard ssrfGuard) {
+        this.ssrfGuard = ssrfGuard;
+    }
+
     @Value("${DEEPSEEK_API_KEY:}")
     private String apiKey;
 
@@ -73,7 +79,9 @@ public class AiChatClient {
             messages.addObject().put("role", "user").put("content", userPrompt);
 
             String body = objectMapper.writeValueAsString(root);
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/chat/completions"))
+            // SSRF 防护：外呼前校验目标协议与地址（拒绝元数据地址，生产可禁止内网）
+            URI target = ssrfGuard.check(baseUrl + "/v1/chat/completions");
+            HttpRequest request = HttpRequest.newBuilder(target)
                     .header("Content-Type", "application/json")
                     .header("Authorization", "Bearer " + apiKey)
                     .timeout(Duration.ofSeconds(90))

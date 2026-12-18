@@ -1,7 +1,10 @@
 package com.demo.scaffoldbackend.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.demo.scaffoldbackend.security.EncryptedStringTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -10,6 +13,7 @@ import java.time.LocalDateTime;
  * 表1 用户表 存储平台账号基础信息
  */
 @Data
+@TableName(value = "user", autoResultMap = true)
 public class User {
 
     /** 主键 */
@@ -19,10 +23,11 @@ public class User {
     /** 登录账号 */
     private String userName;
 
-    /** 加密密码 */
+    /** 加密密码（BCrypt 不可逆哈希） */
     private String pwd;
 
-    /** 用户姓名 */
+    /** 用户姓名（AES-256-GCM 加密存储，读取自动解密） */
+    @TableField(typeHandler = EncryptedStringTypeHandler.class)
     private String realName;
 
     /** 联系电话 */
