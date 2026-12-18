@@ -8,6 +8,7 @@ import com.demo.scaffoldbackend.dto.QuestionContentDTO;
 import com.demo.scaffoldbackend.vo.ExamPaperVO;
 import com.demo.scaffoldbackend.vo.ExamQuestionVO;
 import com.demo.scaffoldbackend.vo.QuestionContentVO;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +26,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/question-bank")
+@PreAuthorize("hasAuthority('mock:view')")
 public class QuestionBankController {
 
     // ===== 试卷 =====
@@ -51,18 +53,21 @@ public class QuestionBankController {
 
     /** 新增试卷 */
     @PostMapping("/paper")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<ExamPaperVO> createPaper(@RequestBody ExamPaperDTO paperDTO) {
         return null;
     }
 
     /** 更新试卷 */
     @PutMapping("/paper/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<ExamPaperVO> updatePaper(@PathVariable Integer id, @RequestBody ExamPaperDTO paperDTO) {
         return null;
     }
 
     /** 删除试卷 */
     @DeleteMapping("/paper/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<Boolean> deletePaper(@PathVariable Integer id) {
         return null;
     }
@@ -90,18 +95,21 @@ public class QuestionBankController {
 
     /** 新增题目 */
     @PostMapping("/question")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<ExamQuestionVO> createQuestion(@RequestBody ExamQuestionDTO questionDTO) {
         return null;
     }
 
     /** 更新题目 */
     @PutMapping("/question/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<ExamQuestionVO> updateQuestion(@PathVariable Integer id, @RequestBody ExamQuestionDTO questionDTO) {
         return null;
     }
 
     /** 删除题目 */
     @DeleteMapping("/question/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<Boolean> deleteQuestion(@PathVariable Integer id) {
         return null;
     }
@@ -116,18 +124,21 @@ public class QuestionBankController {
 
     /** 新增题目内容 */
     @PostMapping("/content")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<QuestionContentVO> createContent(@RequestBody QuestionContentDTO contentDTO) {
         return null;
     }
 
     /** 更新题目内容 */
     @PutMapping("/content/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<QuestionContentVO> updateContent(@PathVariable Integer id, @RequestBody QuestionContentDTO contentDTO) {
         return null;
     }
 
     /** 删除题目内容 */
     @DeleteMapping("/content/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<Boolean> deleteContent(@PathVariable Integer id) {
         return null;
     }

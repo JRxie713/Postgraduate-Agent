@@ -15,6 +15,7 @@ import com.demo.scaffoldbackend.mapper.UserMapper;
 import com.demo.scaffoldbackend.vo.PlanTaskVO;
 import com.demo.scaffoldbackend.vo.StudyPlanVO;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,6 +36,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/plan")
+@PreAuthorize("hasAuthority('checkin:view')")
 public class PlanController {
 
     private final StudyPlanMapper planMapper;

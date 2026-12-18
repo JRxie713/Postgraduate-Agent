@@ -7,6 +7,7 @@ import com.demo.scaffoldbackend.schoolanalytics.support.CurrentUser;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SubscriptionVO;
 import com.demo.scaffoldbackend.vo.PolicyNoticeVO;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +27,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/policies")
+@PreAuthorize("hasAuthority('school:view')")
 public class SchoolSubscriptionController {
 
     private final SchoolSubscriptionService subscriptionService;
@@ -36,6 +38,7 @@ public class SchoolSubscriptionController {
 
     /** 政策列表，可按类型过滤：招生 / 考试 / 政策 / 院校 */
     @GetMapping
+    @PreAuthorize("hasAuthority('policy:view')")
     public Result<List<PolicyNoticeVO>> policies(@RequestParam(required = false) String noticeType) {
         return Result.success(subscriptionService.policies(noticeType));
     }

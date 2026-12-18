@@ -6,6 +6,7 @@ import com.demo.scaffoldbackend.dto.LearningLogDTO;
 import com.demo.scaffoldbackend.service.LearningLogService;
 import com.demo.scaffoldbackend.vo.LearningLogVO;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,6 +25,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/learning-log")
 @RequiredArgsConstructor
+@PreAuthorize("hasAuthority('checkin:view')")
 public class LearningLogController {
 
     private final LearningLogService learningLogService;
@@ -42,6 +44,7 @@ public class LearningLogController {
 
     /** 分页查询学习日志列表 */
     @GetMapping
+    @PreAuthorize("hasAuthority('checkin:manage')")
     public Result<PageResult<LearningLogVO>> list(@RequestParam(defaultValue = "1") Integer page,
                                                   @RequestParam(defaultValue = "10") Integer size) {
         return Result.success(learningLogService.pageLogs(page, size));
@@ -55,12 +58,14 @@ public class LearningLogController {
 
     /** 更新学习日志 */
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('checkin:manage')")
     public Result<LearningLogVO> update(@PathVariable Integer id, @RequestBody LearningLogDTO logDTO) {
         return Result.success(learningLogService.updateLog(id, logDTO));
     }
 
     /** 删除学习日志 */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('checkin:manage')")
     public Result<Boolean> delete(@PathVariable Integer id) {
         return Result.success(learningLogService.deleteLog(id));
     }

@@ -28,6 +28,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -49,6 +50,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/chat")
 @RequiredArgsConstructor
+@PreAuthorize("hasAuthority('chat:view')")
 public class ChatController {
 
     private final ChatService chatService;
@@ -82,6 +84,7 @@ public class ChatController {
         return Result.success(chatService.createPrivateSession(currentUserId(authentication), dto.getPeerId()));
     }
 
+    @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/sessions/group")
     public Result<ChatSessionVO> groupSession(Authentication authentication,
                                               @RequestBody ChatGroupSessionDTO dto) {
@@ -98,6 +101,7 @@ public class ChatController {
         return Result.success(chatService.listMembers(currentUserId(authentication), sessionId));
     }
 
+    @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/sessions/{sessionId}/members")
     public Result<Boolean> addMembers(Authentication authentication, @PathVariable Long sessionId,
                                       @RequestBody ChatAddMembersDTO dto) {
@@ -135,6 +139,7 @@ public class ChatController {
 
     // ============================== 附件 ==============================
 
+    @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/files")
     public Result<ChatFileVO> upload(Authentication authentication, @RequestParam Long sessionId,
                                      @RequestParam("file") MultipartFile file) {
@@ -149,6 +154,7 @@ public class ChatController {
     /**
      * 分片上传第一步：问服务端「哪些片已经有了」，前端跳过这些片即实现断点续传
      */
+    @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/files/chunk/check")
     public Result<ChatChunkCheckVO> chunkCheck(Authentication authentication,
                                                @RequestBody ChatChunkCheckDTO dto) {
@@ -161,6 +167,7 @@ public class ChatController {
      *
      * 服务端会重算 SHA-256 与前端传来的比对：对得上收下，对不上返回 409 并删除坏片，前端重传该片
      */
+    @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/files/chunk/upload")
     public Result<Integer> chunkUpload(Authentication authentication,
                                        @RequestParam Long sessionId,
@@ -179,6 +186,7 @@ public class ChatController {
     /**
      * 分片上传第三步：合并分片并落库，返回附件元数据（前端随后用 fileId 发消息）
      */
+    @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/files/chunk/merge")
     public Result<ChatFileVO> chunkMerge(Authentication authentication,
                                          @RequestParam Long sessionId,

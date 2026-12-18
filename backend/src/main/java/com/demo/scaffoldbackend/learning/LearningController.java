@@ -19,7 +19,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/learning")
-@PreAuthorize("hasRole('STUDENT')")
+@PreAuthorize("hasAuthority('checkin:view')")
 public class LearningController {
 
     private final LearningSessionService sessions;
