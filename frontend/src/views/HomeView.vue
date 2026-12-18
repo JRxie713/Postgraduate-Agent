@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { createUser, currentUser, deleteUser, logout, updateUser, userList } from '../api/auth'
 import ChatPanel from '../components/chat/ChatPanel.vue'
 import StateBlock from '../components/StateBlock.vue'
@@ -21,6 +21,8 @@ import AdminPlatformPanel from './AdminPlatformPanel.vue'
 import LearningCenter from '../features/learning/LearningCenter.vue'
 import MockExamHome from '../features/mock-exam/MockExamHome.vue'
 import SchoolAnalyticsPage from '../features/school-analytics/SchoolAnalyticsPage.vue'
+import { mySubscriptions, subscribe, unsubscribe } from '../features/school-analytics/api'
+import { track } from '../features/school-analytics/track'
 import SearchPage from '../features/search/SearchPage.vue'
 import InterviewPanel from './InterviewPanel.vue'
 import {
@@ -186,6 +188,76 @@ const newUser = ref({ userName: '', pwd: '', realName: '', userRole: 'TEACHER', 
 // ===== 资讯发布（教师 / 管理员） =====
 const policyForm = ref({ title: '', noticeType: '招生', noticeSource: '研招网', effectTime: '', subTags: '' })
 const publishing = ref(false)
+
+// ===== 政策订阅（订阅关系存 school_subscription，与政策资讯同页） =====
+const subscriptions = ref([])
+const subForm = reactive({ subscribeType: 'POLICY_TYPE', targetKey: '' })
+const subMessage = ref('')
+const currentUserId = () => (user.value && user.value.id) || null
+
+async function loadSubscriptions() {
+  if (!currentUserId()) return
+  const res = await mySubscriptions(currentUserId())
+  if (res.code === 200) {
+    subscriptions.value = res.data || []
+  }
+}
+
+async function doSubscribe() {
+  if (!currentUserId()) {
+    subMessage.value = '请先登录后再订阅'
+    return
+  }
+  if (!subForm.targetKey) {
+    subMessage.value = '请填写订阅目标'
+    return
+  }
+  const res = await subscribe({
+    userId: currentUserId(),
+    subscribeType: subForm.subscribeType,
+    targetKey: subForm.targetKey,
+    noticeType: subForm.subscribeType === 'POLICY_TYPE' ? subForm.targetKey : null
+  })
+  if (res.code === 200) {
+    subMessage.value = `订阅成功：${subForm.targetKey}`
+    subForm.targetKey = ''
+    loadSubscriptions()
+  } else {
+    subMessage.value = res.message || '订阅失败'
+  }
+}
+
+function subscribeType(noticeType) {
+  if (!noticeType) return
+  subForm.subscribeType = 'POLICY_TYPE'
+  subForm.targetKey = noticeType
+  doSubscribe()
+}
+
+async function doUnsubscribe(id) {
+  const res = await unsubscribe(id, currentUserId())
+  if (res.code === 200) {
+    subMessage.value = '已取消订阅'
+    loadSubscriptions()
+  } else {
+    subMessage.value = res.message || '取消失败'
+  }
+}
+
+function isSubscribedType(noticeType) {
+  if (!noticeType) return false
+  return subscriptions.value.some(item =>
+    item.subscribeType === 'POLICY_TYPE' && item.targetKey === noticeType)
+}
+
+function typeLabel(type) {
+  return { SCHOOL: '院校', REGION: '地区', POLICY_TYPE: '政策类型' }[type] || type
+}
+
+function clickPolicy(policy) {
+  track(currentUserId(), 'POLICY_CLICK', { majorName: null, page: 'policy' }, 'policy')
+  subMessage.value = `已记录政策点击：${policy.title}`
+}
 
 const roleText = (role) => ({ STUDENT: '学生', TEACHER: '教师', ADMIN: '管理员' }[role] || role || '学生')
 const permissions = ref([])
@@ -616,7 +688,7 @@ onMounted(async () => {
   window.addEventListener('resize', syncPolicyPageSize)
   await loadUser()
   if (user.value && user.value.id) connectChat(user.value.id)
-  await Promise.all(isAdmin.value ? [loadPolicies()] : [loadPlans(), loadPolicies()])
+  await Promise.all(isAdmin.value ? [loadPolicies(), loadSubscriptions()] : [loadPlans(), loadPolicies(), loadSubscriptions()])
   if (canViewUsers.value) await loadUsers()
   if (canManageRbac.value) await loadRbac()
 })
@@ -1030,7 +1102,7 @@ onUnmounted(() => {
           @navigate="tab = $event"
         />
 
-        <!-- 智能择校：冲稳保推荐、院校对比、政策订阅、院校关注与埋点实时热度 -->
+        <!-- 智能择校：冲稳保推荐、院校对比、院校关注与埋点实时热度；政策订阅见政策资讯页 -->
         <section v-else-if="tab === 'schoolAnalytics'" class="school-analytics-section">
           <SchoolAnalyticsPage :user-id="user ? user.id : null" :admin-mode="isAdmin" />
         </section>
@@ -1039,7 +1111,35 @@ onUnmounted(() => {
         <section v-else-if="tab === 'policy'">
           <div class="panel-head">
             <h2>政策资讯</h2>
-            <span class="hint">研招网与院校官方信息汇总</span>
+            <span class="hint">研招网与院校官方信息汇总，可按类型、院校或地区订阅</span>
+          </div>
+
+          <div class="sub-card">
+            <div class="sub-head">
+              <h3>政策订阅</h3>
+              <span class="hint">按政策类型、院校或地区订阅；订阅关系存 school_subscription</span>
+            </div>
+            <div class="sub-form">
+              <select v-model="subForm.subscribeType">
+                <option value="POLICY_TYPE">政策类型</option>
+                <option value="SCHOOL">院校</option>
+                <option value="REGION">地区</option>
+              </select>
+              <input v-model.trim="subForm.targetKey" type="text" placeholder="如 招生 / 四川大学 / 四川" />
+              <button type="button" class="btn-primary" @click="doSubscribe">订阅</button>
+            </div>
+            <p v-if="subMessage" class="sub-message">{{ subMessage }}</p>
+            <div class="sub-list">
+              <div v-for="item in subscriptions" :key="item.id" class="sub-item">
+                <div class="sub-item-main">
+                  <span class="sub-type-tag">{{ typeLabel(item.subscribeType) }}</span>
+                  <b>{{ item.targetKey }}</b>
+                  <em v-if="item.noticeType">（{{ item.noticeType }}）</em>
+                </div>
+                <button type="button" class="btn-ghost" @click="doUnsubscribe(item.id)">取消</button>
+              </div>
+              <p v-if="!subscriptions.length" class="empty">还没有订阅，点击资讯卡片上的「订阅类型」可快速建立订阅</p>
+            </div>
           </div>
 
           <form v-if="canPublishPolicy" class="create-plan publish-form" @submit.prevent="submitPolicy">
@@ -1089,7 +1189,7 @@ onUnmounted(() => {
           <p v-if="policyLoading" class="empty">加载中…</p>
           <p v-else-if="policies.length === 0" class="empty">暂无该类型的资讯</p>
 
-          <article v-for="item in policies" :key="item.id" class="policy-card">
+          <article v-for="item in policies" :key="item.id" class="policy-card" @click="clickPolicy(item)">
             <div class="policy-top">
               <span class="type-tag">{{ item.noticeType }}</span>
               <span class="source">{{ item.noticeSource }}</span>
@@ -1099,6 +1199,10 @@ onUnmounted(() => {
             <p v-if="item.subTags" class="tags">
               <span v-for="tag in item.subTags.split('|')" :key="tag"># {{ tag }}</span>
             </p>
+            <div class="policy-actions">
+              <span v-if="isSubscribedType(item.noticeType)" class="sub-badge">已订阅该类型</span>
+              <button type="button" class="btn-ghost" @click.stop="subscribeType(item.noticeType)">订阅类型</button>
+            </div>
           </article>
 
           <nav v-if="!policyLoading && policyTotalPages > 1" class="policy-pager" aria-label="政策资讯分页">
@@ -2592,6 +2696,98 @@ onUnmounted(() => {
   font-size: 15px;
   color: var(--color-text);
   line-height: 1.5;
+}
+.policy-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.sub-badge {
+  font-size: 12px;
+  color: #067647;
+  background: #edf7ed;
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+.sub-card {
+  margin: 16px 0;
+  padding: 16px 18px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+}
+.sub-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.sub-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--color-text);
+}
+.sub-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.sub-form select,
+.sub-form input {
+  height: 34px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 8px;
+  padding: 0 10px;
+  font-size: 13px;
+  background: var(--color-surface);
+  color: var(--color-text-body);
+}
+.sub-form input {
+  min-width: 200px;
+  flex: 1;
+}
+.sub-message {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #067647;
+}
+.sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.sub-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.sub-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sub-type-tag {
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.sub-item em {
+  font-style: normal;
+  color: var(--color-text-muted);
 }
 .policy-pager {
   display: flex;

@@ -144,7 +144,7 @@ async function doCompare() {
   }
   loading.value = true
   error.value = ''
-  track(props.userId, 'COMPARE', { schoolName: selected.value.join(','), page: 'compare' })
+  selected.value.forEach((name) => track(props.userId, 'COMPARE', { schoolName: name, page: 'compare' }))
   try {
     const res = await compareSchools({
       userId: props.userId,

@@ -42,8 +42,13 @@ spring:
       # 事件体以 JSON 字符串收发，序列化统一用 String，避免类型映射问题
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
-      acks: 1
-      retries: 3
+      # 生产端可靠性：acks=all 等副本全部确认；开启幂等生产者，重试期间不产生重复写入
+      acks: all
+      retries: 5
+      enable-idempotence: true
+      max-in-flight-requests-per-connection: 5
+      linger-ms: 10
+      delivery-timeout-ms: 120000
     consumer:
       group-id: study-checkin-group
       auto-offset-reset: earliest
@@ -169,6 +174,14 @@ canal:
   # 拉取批大小与间隔
   batch-size: 100
   poll-interval-ms: 1000
+
+# ===== 第5组 择校热度：消费并发与批量限流（堆积治理）=====
+school-analytics:
+  kafka:
+    # 消费并发度，与主题分区数对齐；分区扩容后调大即可水平扩展消费能力
+    concurrency: ${ANALYTICS_CONCURRENCY:3}
+    # 单次 poll 最大拉取条数，限制单批窗口大小，避免一次性灌入过多事件拖垮落库
+    max-poll-records: ${ANALYTICS_MAX_POLL_RECORDS:20}
 
 # 实时聊天分片上传配置
 chat:

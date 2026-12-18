@@ -1,6 +1,9 @@
 package com.demo.scaffoldbackend.schoolanalytics.pipeline;
 
+import com.demo.scaffoldbackend.schoolanalytics.kafka.ConsumerLagMonitor;
+import com.demo.scaffoldbackend.schoolanalytics.kafka.SchoolBehaviorProducer;
 import com.demo.scaffoldbackend.schoolanalytics.service.HeatAggregatorService;
+import com.demo.scaffoldbackend.schoolanalytics.service.SchoolDlqService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -44,10 +47,17 @@ public class PipelineStatusService {
 
     private final StringRedisTemplate redis;
     private final HeatAggregatorService aggregatorService;
+    private final ConsumerLagMonitor lagMonitor;
+    private final SchoolDlqService dlqService;
 
-    public PipelineStatusService(StringRedisTemplate redis, HeatAggregatorService aggregatorService) {
+    public PipelineStatusService(StringRedisTemplate redis,
+                                 HeatAggregatorService aggregatorService,
+                                 ConsumerLagMonitor lagMonitor,
+                                 SchoolDlqService dlqService) {
         this.redis = redis;
         this.aggregatorService = aggregatorService;
+        this.lagMonitor = lagMonitor;
+        this.dlqService = dlqService;
     }
 
     /** 整条链路的状态：Kafka → 两条引擎 → 缓冲 */
@@ -56,9 +66,14 @@ public class PipelineStatusService {
 
         Map<String, Object> kafka = new LinkedHashMap<>();
         kafka.put("topic", "school-behavior-events");
+        kafka.put("dlqTopic", SchoolBehaviorProducer.DLQ_TOPIC);
         kafka.put("partitions", 3);
         kafka.put("springGroup", "school-analytics-stream");
         kafka.put("flinkGroup", "school-analytics-flink");
+        kafka.put("consumerLag", lagMonitor.totalLag());
+        kafka.put("lagPartitions", lagMonitor.lagPartitions());
+        kafka.put("lagCheckedAt", format(lagMonitor.lastCheckAt()));
+        kafka.put("dlqCount", dlqService.count());
         data.put("kafka", kafka);
 
         // 引擎一：Spring 自己的 5 秒微批（原有链路，保持不变）

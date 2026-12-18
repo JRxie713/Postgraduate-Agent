@@ -12,38 +12,52 @@
       <p v-if="!userId" class="sa-empty">未获取到登录用户，暂时无法记录浏览和关注。</p>
       <p v-else-if="error" class="sa-error">{{ error }}</p>
 
-      <div v-if="userId" class="focus-grid">
-        <article v-for="card in cards" :key="card.schoolId" class="focus-card" :class="{ 'is-followed': card.followed }">
-          <button type="button" class="focus-name" @click="openSchool(card)">
-            {{ card.schoolName }}
+      <template v-if="userId">
+        <div class="focus-search">
+          <input v-model="keyword" type="text" placeholder="搜索院校名称…" />
+        </div>
+
+        <div v-if="hotList.length" class="hot-row">
+          <span class="hot-label">热门推荐</span>
+          <button v-for="hot in hotList" :key="hot.school" type="button" class="hot-chip" @click="onPickHot(hot.school)">
+            {{ hot.school }}
           </button>
-          <div class="focus-meta">
-            关注 {{ card.follows }} 人
-            <span v-if="card.views"> · 浏览 {{ card.views }} 次</span>
-          </div>
-          <div class="focus-actions">
-            <button
-              type="button"
-              :class="[card.followed ? 'unfollow' : 'follow', { pending: pendingId === card.schoolId }]"
-              :disabled="pendingId === card.schoolId"
-              @click="toggleFollow(card)"
-            >{{ pendingId === card.schoolId ? '处理中…' : (card.followed ? '取关' : '关注') }}</button>
-          </div>
-        </article>
-        <p v-if="!cards.length && loading" class="sa-empty">加载中…</p>
-        <p v-else-if="!cards.length" class="sa-empty">暂无可选院校</p>
-      </div>
+        </div>
+
+        <div class="focus-column">
+          <article v-for="card in filteredCards" :key="card.schoolId" class="focus-row" :class="{ 'is-followed': card.followed }">
+            <button type="button" class="focus-name" @click="openSchool(card)">
+              {{ card.schoolName }}
+            </button>
+            <div class="focus-meta">
+              关注 {{ card.follows }} 人
+              <span v-if="card.followed && card.views"> · 浏览 {{ card.views }} 次</span>
+            </div>
+            <div class="focus-actions">
+              <button
+                type="button"
+                :class="[card.followed ? 'unfollow' : 'follow', { pending: pendingId === card.schoolId }]"
+                :disabled="pendingId === card.schoolId"
+                @click="toggleFollow(card)"
+              >{{ pendingId === card.schoolId ? '处理中…' : (card.followed ? '取关' : '关注') }}</button>
+            </div>
+          </article>
+          <p v-if="!filteredCards.length && loading" class="sa-empty">加载中…</p>
+          <p v-else-if="!filteredCards.length && keyword.trim()" class="sa-empty">未找到匹配的院校</p>
+          <p v-else-if="!filteredCards.length" class="sa-empty">还没有关注的院校</p>
+        </div>
+      </template>
     </div>
 
     <div class="focus-tracks">
       <div class="sa-card">
-        <h3>今天浏览的院校</h3>
-        <ul class="focus-list">
-          <li v-for="item in viewedTracks" :key="item.schoolName + item.action">
+        <h3>历史浏览记录</h3>
+        <ul class="focus-list history-list">
+          <li v-for="item in historyList" :key="item.schoolName">
             <span>{{ item.schoolName }}</span>
-            <em>浏览</em>
+            <em>{{ formatTime(item.lastViewTime) }} · {{ item.views }} 次</em>
           </li>
-          <li v-if="!viewedTracks.length" class="sa-empty">今天还没有浏览院校</li>
+          <li v-if="!historyList.length" class="sa-empty">暂无浏览记录，点击院校名称即可记录</li>
         </ul>
       </div>
 
@@ -179,8 +193,9 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { compareSchools, schoolOptions } from '../api'
+import { compareSchools, heatRanking, historyViews, schoolOptions } from '../api'
 import { schoolHeatCards, schoolHeatMine, trackSchoolHeat } from '../../../api/study'
+import { track } from '../track'
 
 const props = defineProps({
   userId: { type: [Number, String], default: null }
@@ -191,6 +206,16 @@ const tracks = ref([])
 const loading = ref(false)
 const error = ref('')
 const pendingId = ref(null)
+const keyword = ref('')
+const hotList = ref([])
+const historyList = ref([])
+const filteredCards = computed(() => {
+  const kw = keyword.value.trim()
+  if (!kw) {
+    return cards.value.filter((card) => card.followed)
+  }
+  return cards.value.filter((card) => card.schoolName && card.schoolName.includes(kw))
+})
 
 const detail = ref(null)
 const detailRows = ref([])
@@ -198,7 +223,6 @@ const compareInfo = ref(null)
 const detailLoading = ref(false)
 const detailError = ref('')
 
-const viewedTracks = computed(() => tracks.value.filter((item) => item.action !== 'FOLLOW'))
 const followedTracks = computed(() => tracks.value.filter((item) => item.action === 'FOLLOW'))
 const totalEnroll = computed(() => detailRows.value.reduce((sum, row) => sum + (Number(row.enrollNum) || 0), 0))
 const scoreRange = computed(() => rangeOf('scoreLine'))
@@ -234,9 +258,11 @@ async function load(silent = false) {
   }
   error.value = ''
   try {
-    const [cardsRes, mineRes] = await Promise.all([
+    const [cardsRes, mineRes, historyRes, hotRes] = await Promise.all([
       schoolHeatCards(props.userId),
-      schoolHeatMine(props.userId)
+      schoolHeatMine(props.userId),
+      historyViews(props.userId, 10),
+      heatRanking(5)
     ])
     if (cardsRes.code === 200) {
       cards.value = cardsRes.data || []
@@ -245,6 +271,12 @@ async function load(silent = false) {
     }
     if (mineRes.code === 200) {
       tracks.value = mineRes.data || []
+    }
+    if (historyRes.code === 200) {
+      historyList.value = historyRes.data || []
+    }
+    if (hotRes.code === 200) {
+      hotList.value = hotRes.data || []
     }
   } catch {
     error.value = '加载失败，请确认后端服务已启动'
@@ -260,6 +292,13 @@ function openSchool(card) {
   detailLoading.value = true
   detailError.value = ''
   loadProfile(card.schoolName)
+
+  track(props.userId, 'VIEW', {
+    schoolName: card.schoolName,
+    majorName: null,
+    region: null,
+    page: 'focus'
+  }, 'focus')
 
   if (props.userId) {
     trackSchoolHeat({
@@ -346,6 +385,22 @@ function formatNum(value) {
     return '—'
   }
   return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)))
+}
+
+function onPickHot(schoolName) {
+  const matched = cards.value.find((item) => item.schoolName === schoolName)
+  if (matched) {
+    openSchool(matched)
+  } else {
+    keyword.value = schoolName
+  }
+}
+
+function formatTime(value) {
+  if (!value) {
+    return '—'
+  }
+  return String(value).replace('T', ' ').slice(0, 16)
 }
 
 async function toggleFollow(card) {
@@ -439,19 +494,22 @@ function closeDetail() {
   font-size: 12px;
   color: #b42318;
 }
-.focus-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
+.focus-column {
+  height: 380px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
 }
-.focus-card {
+.focus-row {
   padding: 14px 16px;
   background: #fbfcfe;
   border: 1px solid var(--color-line);
   border-radius: 10px;
   display: flex;
-  flex-direction: column;
-  gap: 9px;
+  align-items: center;
+  gap: 14px;
 }
 .focus-name {
   padding: 0;
@@ -468,6 +526,7 @@ function closeDetail() {
   text-decoration: underline;
 }
 .focus-meta {
+  flex: 1;
   font-size: 12px;
   color: var(--color-text-muted);
 }
@@ -780,14 +839,43 @@ function closeDetail() {
 .sa-hint { margin-top: 7px; font-size: 13px; color: var(--color-text-muted); }
 .sa-btn { height: 36px; background: var(--color-surface); border-color: var(--color-line-strong); color: var(--color-text-body); }
 .sa-btn:hover:not(:disabled) { border-color: var(--color-primary-line); color: var(--color-primary); }
-.focus-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; }
-.focus-card { min-width: 0; padding: 16px; gap: 10px; background: var(--color-surface); border-radius: var(--radius-md); transition: border-color var(--dur), box-shadow var(--dur), transform var(--dur); }
-.focus-card:hover { border-color: var(--color-primary-line); box-shadow: var(--shadow-sm); transform: translateY(-2px); }
-.focus-card.is-followed { border-color: var(--color-primary-line); background: var(--color-primary-soft); }
-.focus-name { min-height: 22px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.focus-row { min-width: 0; padding: 16px; background: var(--color-surface); border-radius: var(--radius-md); transition: border-color var(--dur), box-shadow var(--dur); }
+.focus-row:hover { border-color: var(--color-primary-line); box-shadow: var(--shadow-sm); }
+.focus-row.is-followed { border-color: var(--color-primary-line); background: var(--color-primary-soft); }
+.focus-name { flex: 0 0 220px; min-height: 22px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .focus-name:hover { color: var(--color-primary); }
-.focus-meta { flex: 1; color: var(--color-text-muted); line-height: 1.5; }
-.focus-actions { padding-top: 10px; border-top: 1px solid var(--color-line); }
+.focus-meta { color: var(--color-text-muted); line-height: 1.5; }
+.focus-search { margin-bottom: 14px; }
+.focus-search input {
+  width: 100%;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-body);
+  font-size: 13px;
+}
+.focus-search input:focus { outline: none; border-color: var(--color-primary); box-shadow: var(--ring); }
+.hot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.hot-label { font-size: 12px; color: var(--color-text-muted); }
+.hot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 12px;
+  color: var(--color-text-body);
+  cursor: pointer;
+}
+.hot-chip em { font-style: normal; font-size: 11px; color: var(--color-text-muted); }
+.hot-chip:hover { border-color: var(--color-primary-line); color: var(--color-primary); }
+.history-list { height: 200px; overflow-y: auto; }
+.focus-actions { flex: 0 0 auto; }
 .focus-actions button { min-width: 70px; font-weight: 600; }
 .focus-actions button.follow { background: var(--color-primary-soft); border-color: var(--color-primary-line); color: var(--color-primary); }
 .focus-actions button.follow:hover:not(:disabled) { background: var(--color-primary); color: white; }

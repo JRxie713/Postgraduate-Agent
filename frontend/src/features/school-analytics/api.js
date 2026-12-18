@@ -31,6 +31,9 @@ export const heatTrend = (school, minutes = 60) =>
 export const behaviorProfile = (userId) =>
   request(`/school/heat/profile/${userId}`)
 
+export const historyViews = (userId, limit = 10) =>
+  request(`/school/heat/history?userId=${encodeURIComponent(userId)}&limit=${encodeURIComponent(limit)}`)
+
 export const heatRuntime = () =>
   request('/school/heat/runtime')
 

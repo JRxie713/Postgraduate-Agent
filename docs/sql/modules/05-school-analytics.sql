@@ -92,7 +92,28 @@ CREATE TABLE IF NOT EXISTS `event_log_config` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='第5组埋点日志动态配置表';
 
 -- ------------------------------------------------------------
--- 5. 示例院校数据（写入现有 school_major，固定 ID 9001~9025）
+-- 5. 死信事件持久化表：消费重试超限的坏消息从死信主题落库，
+--    可在运行链路页查询错误原因、查看重试次数，并补偿重放回主主题
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `school_dlq_event` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `event_id` varchar(32) NOT NULL COMMENT '事件唯一 ID，与行为事件表对齐，死信去重幂等键',
+  `user_id` int DEFAULT NULL COMMENT '触发行为的用户 ID',
+  `event_type` varchar(32) DEFAULT NULL COMMENT 'VIEW/SEARCH/FAVORITE/UNFAVORITE/COMPARE/POLICY_CLICK/STAY',
+  `school_name` varchar(80) DEFAULT NULL COMMENT '院校名称',
+  `payload` text COMMENT '原始 Kafka 消息载荷（行为事件 JSON），重放时原样投回主主题',
+  `error` varchar(500) DEFAULT NULL COMMENT '落库/聚合失败记录的异常原因',
+  `retry_count` int DEFAULT 0 COMMENT '进入死信前已经重试的次数',
+  `replayed` tinyint(1) DEFAULT 0 COMMENT '是否已补偿重放回主主题：0 否，1 是',
+  `failed_at` datetime DEFAULT NULL COMMENT '进入死信的时间',
+  `create_time` datetime NOT NULL COMMENT '入库时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_event_id` (`event_id`),
+  KEY `idx_failed_at` (`failed_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='第5组死信事件持久化表';
+
+-- ------------------------------------------------------------
+-- 6. 示例院校数据（写入现有 school_major，固定 ID 9001~9025）
 --    分数与报录比为演示用示例值，可按实际院校简章替换
 -- ------------------------------------------------------------
 INSERT IGNORE INTO `school_major`

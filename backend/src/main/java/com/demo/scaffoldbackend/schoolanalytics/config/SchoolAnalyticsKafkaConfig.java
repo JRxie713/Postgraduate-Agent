@@ -1,8 +1,10 @@
 package com.demo.scaffoldbackend.schoolanalytics.config;
 
+import com.demo.scaffoldbackend.schoolanalytics.kafka.SchoolBehaviorProducer;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,6 +35,15 @@ public class SchoolAnalyticsKafkaConfig {
                 .build();
     }
 
+    /** 死信主题：消费重试超过上限的事件转存，与主主题隔离，不阻塞主链路 */
+    @Bean
+    public NewTopic schoolBehaviorEventsDlqTopic() {
+        return TopicBuilder.name(SchoolBehaviorProducer.DLQ_TOPIC)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
     /**
      * 第 5 组专用监听容器工厂。
      *
@@ -44,14 +55,20 @@ public class SchoolAnalyticsKafkaConfig {
      */
     @Bean
     public ConcurrentKafkaListenerContainerFactory<String, String> schoolAnalyticsKafkaListenerContainerFactory(
-            KafkaProperties kafkaProperties) {
+            KafkaProperties kafkaProperties,
+            @Value("${school-analytics.kafka.concurrency:3}") int concurrency,
+            @Value("${school-analytics.kafka.max-poll-records:20}") int maxPollRecords) {
         Map<String, Object> props = kafkaProperties.buildConsumerProperties();
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        // 限制单次 poll 拉取条数：堆积时单批窗口不至于过大，配合 5 秒微批控制落库节奏
+        props.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, maxPollRecords);
 
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(new DefaultKafkaConsumerFactory<>(
                 props, new StringDeserializer(), new StringDeserializer()));
+        // 并发度与主题分区数对齐；分区扩容后只需调大并发度即可水平扩展消费能力
+        factory.setConcurrency(Math.max(1, concurrency));
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
         factory.getContainerProperties().setSyncCommits(true);
         return factory;
