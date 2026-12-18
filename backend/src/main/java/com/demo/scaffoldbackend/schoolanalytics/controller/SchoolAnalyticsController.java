@@ -43,6 +43,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/school")
+@PreAuthorize("hasAuthority('school:view')")
 public class SchoolAnalyticsController {
 
     private final SchoolRecommendService recommendService;
@@ -127,7 +128,7 @@ public class SchoolAnalyticsController {
     }
 
     /** 流计算链路运行状态：已消费事件数，用于演示「数据确实流过去了」 */
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('school:manage')")
     @GetMapping("/heat/runtime")
     public Result<Map<String, Object>> runtime() {
         Map<String, Object> data = new LinkedHashMap<>();
@@ -138,14 +139,14 @@ public class SchoolAnalyticsController {
     }
 
     /** 查询埋点日志配置 */
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('school:manage')")
     @GetMapping("/event-log-config")
     public Result<List<EventLogConfigVO>> eventLogConfig() {
         return Result.success(configService.list());
     }
 
     /** 修改埋点开关 / 采样率 / 日志级别，立即生效 */
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('school:manage')")
     @PutMapping("/event-log-config")
     public Result<EventLogConfigVO> updateEventLogConfig(@Valid @RequestBody EventLogConfigDTO dto) {
         return Result.success(configService.update(dto));

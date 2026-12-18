@@ -7,6 +7,7 @@ import com.demo.scaffoldbackend.dto.MockExamStartDTO;
 import com.demo.scaffoldbackend.dto.UserAnswerRecordDTO;
 import com.demo.scaffoldbackend.vo.MockExamVO;
 import com.demo.scaffoldbackend.vo.UserAnswerRecordVO;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,6 +25,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/mock-exam")
+@PreAuthorize("hasAuthority('mock:view')")
 public class MockExamController {
 
     // ===== 模考记录 =====
@@ -61,12 +63,14 @@ public class MockExamController {
 
     /** 更新模考记录 */
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<MockExamVO> update(@PathVariable Integer id, @RequestBody MockExamDTO mockExamDTO) {
         return null;
     }
 
     /** 删除模考记录 */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<Boolean> delete(@PathVariable Integer id) {
         return null;
     }
@@ -118,6 +122,7 @@ public class MockExamController {
 
     /** 删除答题记录 */
     @DeleteMapping("/record/{id}")
+    @PreAuthorize("hasAuthority('mock:manage')")
     public Result<Boolean> deleteRecord(@PathVariable Integer id) {
         return null;
     }

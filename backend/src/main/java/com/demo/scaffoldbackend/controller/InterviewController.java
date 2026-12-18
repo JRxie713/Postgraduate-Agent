@@ -17,6 +17,7 @@ import com.demo.scaffoldbackend.vo.InterviewTurnVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,6 +40,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/interview")
 @RequiredArgsConstructor
+@PreAuthorize("hasAuthority('interview:view')")
 public class InterviewController {
 
     private final InterviewService interviewService;
@@ -171,6 +173,7 @@ public class InterviewController {
     }
 
     /** 分页查询复试训练记录列表 */
+    @PreAuthorize("hasAuthority('interview:manage')")
     @GetMapping
     public Result<PageResult<InterviewRecordVO>> list(
         @RequestParam(defaultValue = "1") Integer page,
@@ -180,24 +183,28 @@ public class InterviewController {
     }
 
     /** 根据ID查询复试训练记录 */
+    @PreAuthorize("hasAuthority('interview:manage')")
     @GetMapping("/{id}")
     public Result<InterviewRecordVO> getById(@PathVariable Integer id) {
         return null;
     }
 
     /** 新增复试训练记录 */
+    @PreAuthorize("hasAuthority('interview:manage')")
     @PostMapping
     public Result<InterviewRecordVO> create(@RequestBody InterviewRecordDTO recordDTO) {
         return null;
     }
 
     /** 更新复试训练记录 */
+    @PreAuthorize("hasAuthority('interview:manage')")
     @PutMapping("/{id}")
     public Result<InterviewRecordVO> update(@PathVariable Integer id, @RequestBody InterviewRecordDTO recordDTO) {
         return null;
     }
 
     /** 删除复试训练记录 */
+    @PreAuthorize("hasAuthority('interview:manage')")
     @DeleteMapping("/{id}")
     public Result<Boolean> delete(@PathVariable Integer id) {
         return null;

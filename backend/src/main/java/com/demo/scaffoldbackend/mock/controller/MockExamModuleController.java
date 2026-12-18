@@ -12,6 +12,7 @@ import com.demo.scaffoldbackend.mock.vo.MockPaperVO;
 import com.demo.scaffoldbackend.mock.vo.MockReportVO;
 import com.demo.scaffoldbackend.mock.vo.MockSubjectiveUploadVO;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +31,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/mock")
+@PreAuthorize("hasAuthority('mock:view')")
 public class MockExamModuleController {
 
     private final MockExamService mockExamService;

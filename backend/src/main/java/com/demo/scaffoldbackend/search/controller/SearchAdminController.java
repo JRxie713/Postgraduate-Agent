@@ -18,7 +18,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/admin/search")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAuthority('search:manage')")
 public class SearchAdminController {
 
     private final FullIndexSyncRunner fullIndexSyncRunner;

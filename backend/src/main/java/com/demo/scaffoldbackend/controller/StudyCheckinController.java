@@ -7,6 +7,7 @@ import com.demo.scaffoldbackend.vo.StudyCheckinVO;
 import com.demo.scaffoldbackend.vo.StudyOverviewVO;
 import com.demo.scaffoldbackend.vo.StudyRankVO;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,6 +25,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/study-checkin")
+@PreAuthorize("hasAuthority('checkin:view')")
 public class StudyCheckinController {
 
     private final StudyCheckinService studyCheckinService;
@@ -58,6 +60,7 @@ public class StudyCheckinController {
 
     /** 主动失效个人概览缓存（演示缓存更新策略） */
     @DeleteMapping("/cache/{userId}")
+    @PreAuthorize("hasAuthority('checkin:manage')")
     public Result<Boolean> evictCache(@PathVariable Integer userId) {
         studyCheckinService.evictOverviewCache(userId);
         return Result.success(Boolean.TRUE);
