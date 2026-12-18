@@ -261,6 +261,7 @@ function clickPolicy(policy) {
 
 const roleText = (role) => ({ STUDENT: '学生', TEACHER: '教师', ADMIN: '管理员' }[role] || role || '学生')
 const permissions = ref([])
+const permissionsReady = ref(false)
 const hasPerm = (key) => permissions.value.includes(key)
 const isAdmin = computed(() => !!user.value && user.value.userRole === 'ADMIN')
 const isStudent = computed(() => !!user.value && user.value.userRole === 'STUDENT')
@@ -309,6 +310,36 @@ async function loadUser() {
 async function loadPermissions() {
   const data = await myPermissions()
   permissions.value = data.code === 200 && data.data ? data.data.permissions || [] : []
+  permissionsReady.value = true
+  ensureTabAllowed()
+}
+
+/** tab 与权限点的对应关系：权限被收回时，菜单隐藏的同时把当前页切走 */
+const TAB_PERMISSION = {
+  schoolAnalytics: 'school:view',
+  mock: 'mock:view',
+  chat: 'chat:view',
+  policy: 'policy:view',
+  search: 'search:view',
+  interview: 'interview:view'
+}
+
+function ensureTabAllowed() {
+  const need = TAB_PERMISSION[tab.value]
+  const learningDenied = (tab.value === 'plan' || tab.value === 'checkin') && !hasPerm('checkin:view')
+  if ((need && !hasPerm(need)) || learningDenied) {
+    tab.value = pickAllowedTab()
+  }
+}
+
+/** 权限被收回后，按顺序找一个仍有权限的页面，避免停在空白页 */
+function pickAllowedTab() {
+  const order = ['schoolAnalytics', 'mock', 'policy', 'search', 'chat', 'checkin']
+  for (const name of order) {
+    const need = TAB_PERMISSION[name] || 'checkin:view'
+    if (hasPerm(need)) return name
+  }
+  return isAdmin.value ? 'dashboard' : 'policy'
 }
 
 async function loadPlans() {
@@ -755,7 +786,7 @@ onUnmounted(() => {
         </div>
 
         <button
-          v-if="isStudent"
+          v-if="isStudent && (!permissionsReady || hasPerm('checkin:view'))"
           :class="['plan-entry', { active: tab === 'checkin' }]"
           type="button"
           title="学习中心"
@@ -774,7 +805,7 @@ onUnmounted(() => {
         </button>
 
         <button
-          v-if="!isAdmin"
+          v-if="!isAdmin && (!permissionsReady || hasPerm('checkin:view'))"
           :class="['plan-entry', { active: tab === 'plan' }]"
           type="button"
           title="学习计划"
@@ -796,7 +827,7 @@ onUnmounted(() => {
         <nav class="nav" aria-label="主导航">
           <div class="nav-group nav-group-core">
             <button
-              v-if="isAdmin || isStudent"
+              v-if="(isAdmin || isStudent) && (!permissionsReady || hasPerm('school:view'))"
               :class="['nav-item', 'nav-item-core', { active: tab === 'schoolAnalytics' }]"
               type="button"
               @click="tab = 'schoolAnalytics'"
@@ -839,7 +870,7 @@ onUnmounted(() => {
               </span>
             </button>
 
-            <button v-if="isStudent" :class="['nav-item', 'nav-item-core', { active: tab === 'interview' }]" type="button" @click="tab = 'interview'">
+            <button v-if="isStudent && (!permissionsReady || hasPerm('interview:view'))" :class="['nav-item', 'nav-item-core', { active: tab === 'interview' }]" type="button" @click="tab = 'interview'">
               <span class="nav-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -853,7 +884,7 @@ onUnmounted(() => {
               </span>
             </button>
 
-            <button :class="['nav-item', 'nav-item-core', { active: tab === 'mock' }]" type="button" @click="tab = 'mock'">
+            <button v-if="!permissionsReady || hasPerm('mock:view')" :class="['nav-item', 'nav-item-core', { active: tab === 'mock' }]" type="button" @click="tab = 'mock'">
               <span class="nav-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M6 3.5h9l4.5 4.5V20a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z" />
@@ -872,7 +903,7 @@ onUnmounted(() => {
           <div class="nav-group nav-group-sub">
             <span class="nav-divider" aria-hidden="true"></span>
 
-            <button :class="['nav-item', 'nav-item-sub', { active: tab === 'chat' }]" type="button" @click="tab = 'chat'">
+            <button v-if="!permissionsReady || hasPerm('chat:view')" :class="['nav-item', 'nav-item-sub', { active: tab === 'chat' }]" type="button" @click="tab = 'chat'">
               <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a7 7 0 0 1-7 7H8l-4 3v-5a7 7 0 1 1 16-5Z"/><path d="M8 11h8"/></svg></span>
               <span class="nav-title">
                 实时消息
@@ -880,12 +911,12 @@ onUnmounted(() => {
               </span>
               <span class="nav-desc">导师私聊 / 自习室</span>
             </button>
-            <button :class="['nav-item', 'nav-item-sub', { active: tab === 'policy' }]" type="button" @click="tab = 'policy'">
+            <button v-if="!permissionsReady || hasPerm('policy:view')" :class="['nav-item', 'nav-item-sub', { active: tab === 'policy' }]" type="button" @click="tab = 'policy'">
               <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
               <span class="nav-title">政策资讯</span>
               <span class="nav-desc">招生 / 考试 / 院校</span>
             </button>
-            <button :class="['nav-item', 'nav-item-sub', { active: tab === 'search' }]" type="button" @click="tab = 'search'">
+            <button v-if="!permissionsReady || hasPerm('search:view')" :class="['nav-item', 'nav-item-sub', { active: tab === 'search' }]" type="button" @click="tab = 'search'">
               <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></span>
               <span class="nav-title">全文搜索</span>
               <span class="nav-desc">联想 / 高亮 / 纠错 / 语义</span>
@@ -945,15 +976,15 @@ onUnmounted(() => {
         <PracticeView v-else-if="tab === 'practice' && isStudent" />
 
         <!-- 复试面试训练 -->
-        <InterviewPanel v-else-if="tab === 'interview' && isStudent" :user="user" />
+        <InterviewPanel v-else-if="tab === 'interview' && isStudent && hasPerm('interview:view')" :user="user" />
 
         <!-- 实时消息 -->
-        <section v-else-if="tab === 'chat'">
+        <section v-else-if="tab === 'chat' && hasPerm('chat:view')">
           <ChatPanel :user="user" />
         </section>
 
         <!-- 学习计划 -->
-        <section v-else-if="tab === 'plan' && !isAdmin" class="plan-page">
+        <section v-else-if="tab === 'plan' && !isAdmin && hasPerm('checkin:view')" class="plan-page">
           <p v-if="planSuccessMessage" class="message">{{ planSuccessMessage }}</p>
           <div class="page-head">
             <div class="page-head-main">
@@ -1100,17 +1131,17 @@ onUnmounted(() => {
         </section>
 
         <LearningCenter
-          v-else-if="(tab === 'checkin' || tab === 'dashboard') && isStudent"
+          v-else-if="(tab === 'checkin' || tab === 'dashboard') && isStudent && hasPerm('checkin:view')"
           @navigate="tab = $event"
         />
 
         <!-- 智能择校：冲稳保推荐、院校对比、院校关注与埋点实时热度；政策订阅见政策资讯页 -->
-        <section v-else-if="tab === 'schoolAnalytics'" class="school-analytics-section">
+        <section v-else-if="tab === 'schoolAnalytics' && hasPerm('school:view')" class="school-analytics-section">
           <SchoolAnalyticsPage :user-id="user ? user.id : null" :admin-mode="isAdmin" />
         </section>
 
         <!-- 政策资讯 -->
-        <section v-else-if="tab === 'policy'">
+        <section v-else-if="tab === 'policy' && hasPerm('policy:view')">
           <div class="panel-head">
             <h2>政策资讯</h2>
             <span class="hint">研招网与院校官方信息汇总，可按类型、院校或地区订阅</span>
@@ -1405,7 +1436,7 @@ onUnmounted(() => {
         </section>
 
         <!-- 独立模考 -->
-        <section v-else-if="tab === 'mock'">
+        <section v-else-if="tab === 'mock' && hasPerm('mock:view')">
           <MockExamHome :track-study="isStudent" />
         </section>
 
@@ -1413,7 +1444,7 @@ onUnmounted(() => {
         <AdminPlatformPanel v-else-if="tab === 'dashboard' && isAdmin" />
 
         <!-- 全文搜索（成员 1：联想提示 / 关键词高亮 / 错别字纠错 / 语义搜索） -->
-        <section v-else-if="tab === 'search'">
+        <section v-else-if="tab === 'search' && hasPerm('search:view')">
           <SearchPage />
         </section>
       </main>
