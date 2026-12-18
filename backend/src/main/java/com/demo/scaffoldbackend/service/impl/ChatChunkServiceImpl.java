@@ -76,6 +76,7 @@ public class ChatChunkServiceImpl implements ChatChunkService {
     private final ChatService chatService;
     private final FileStorage storage;
     private final ChatProperties properties;
+    private final com.demo.scaffoldbackend.security.FileSecurityValidator fileSecurityValidator;
 
     // ==================== 对外三个方法 ====================
 
@@ -240,6 +241,8 @@ public class ChatChunkServiceImpl implements ChatChunkService {
                 throw new BusinessException(413, type.startsWith("image/")
                         ? "图片不能超过 10MB" : "文件不能超过 100MB");
             }
+            // 分片合并拿不到 MultipartFile，这里仍按扩展名白名单 + 总体积再校验一次，防止改后缀上传可执行文件
+            fileSecurityValidator.validateExtension(mergedName, totalBytes, limit);
 
             // 4. 按序号首尾相接合并成临时文件（FileChannel.transferTo 零拷贝，不占 Java 堆）
             Path merged = dir.resolve(MERGED_FILE);

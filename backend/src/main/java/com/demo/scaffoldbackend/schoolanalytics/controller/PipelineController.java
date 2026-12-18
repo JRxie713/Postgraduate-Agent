@@ -6,6 +6,7 @@ import com.demo.scaffoldbackend.schoolanalytics.pipeline.PipelineLogBuffer;
 import com.demo.scaffoldbackend.schoolanalytics.pipeline.PipelineStatusService;
 import com.demo.scaffoldbackend.schoolanalytics.service.HeatRecoveryService;
 import com.demo.scaffoldbackend.schoolanalytics.service.SchoolDlqService;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -69,12 +70,14 @@ public class PipelineController {
     }
 
     /** 把一条死信原始载荷重新投回主主题，由主链路按 event_id 幂等补偿消费 */
+    @PreAuthorize("hasAuthority('pipeline:manage')")
     @PostMapping("/dlq/{id}/replay")
     public Result<SchoolDlqRecord> replayDlq(@PathVariable Long id) {
         return Result.success(dlqService.replay(id));
     }
 
     /** 按行为事件明细重放，重建 Redis 热度榜、日计数与地区热度（MySQL 权威明细不动） */
+    @PreAuthorize("hasAuthority('pipeline:manage')")
     @PostMapping("/recovery/replay")
     public Result<Map<String, Object>> replayEvents(@RequestParam(required = false) Integer userId,
                                                    @RequestParam(required = false) String schoolName) {

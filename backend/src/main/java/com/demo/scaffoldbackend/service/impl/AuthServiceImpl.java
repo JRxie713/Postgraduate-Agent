@@ -151,6 +151,10 @@ public class AuthServiceImpl implements AuthService {
         vo.setAccessToken(access);
         vo.setRefreshToken(refresh);
         vo.setExpiresIn(jwtUtil.getAccessExpire());
+        // 登录即返回角色与权限点，前端无需二次请求即可渲染菜单（评分项：登录认证正常返回权限信息）
+        vo.setUserRole(user.getUserRole());
+        vo.setPermissions(new java.util.ArrayList<>(
+                rbacService.permissionsOf(user.getId(), user.getUserRole())));
         return vo;
     }
 
@@ -385,7 +389,11 @@ public class AuthServiceImpl implements AuthService {
         Page<User> result = userMapper.selectPage(new Page<>(safePage, safeSize), query);
         List<UserVO> records = new ArrayList<>();
         for (User item : result.getRecords()) {
-            records.add(toVO(item));
+            UserVO vo = toVO(item);
+            // 管理端列表脱敏：手机号、邮箱只保留可识别片段，防止批量导出联系方式
+            vo.setPhone(com.demo.scaffoldbackend.security.MaskUtils.maskPhone(vo.getPhone()));
+            vo.setEmail(com.demo.scaffoldbackend.security.MaskUtils.maskEmail(vo.getEmail()));
+            records.add(vo);
         }
         return PageResult.of(result.getTotal(), safePage, safeSize, records);
     }

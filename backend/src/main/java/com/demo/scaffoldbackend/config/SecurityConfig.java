@@ -51,6 +51,8 @@ public class SecurityConfig {
                 globalPerMinute, blockThreshold, blockMinutes, uaCheckEnabled);
         JwtAuthenticationFilter jwtAuthenticationFilter = new JwtAuthenticationFilter(jwtUtil, redis, rbacService);
 
+        // CSRF：认证态放在 Authorization: Bearer <JWT> 头里，不依赖 Cookie 自动携带，浏览器跨站请求无法伪造该头，
+        // 配合 STATELESS 会话，天然不受 CSRF 影响，因此关闭 Spring Security 自带的 CSRF Token 机制。
         http.csrf(csrf -> csrf.disable())
             .httpBasic(httpBasic -> httpBasic.disable())
             .formLogin(formLogin -> formLogin.disable())

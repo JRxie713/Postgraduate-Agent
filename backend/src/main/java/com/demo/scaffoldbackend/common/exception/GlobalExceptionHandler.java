@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -50,9 +51,18 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * 请求体媒体类型不支持（例如密文请求体按 text/plain 提交，无法反序列化成对象）
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public Result<?> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e) {
+        return Result.error(415, "请求体格式不支持，请使用 application/json 提交（密文放在 JSON 请求体中）");
+    }
+
+    /**
      * 方法级鉴权失败（@PreAuthorize 角色不匹配）
      */
     @ExceptionHandler(AccessDeniedException.class)
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.FORBIDDEN)
     public Result<?> handleAccessDenied(AccessDeniedException e) {
         return Result.error(403, "无权访问该资源");
     }

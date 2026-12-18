@@ -39,6 +39,7 @@ public class ChatFileServiceImpl implements ChatFileService {
     private final FileStorage storage;
     private final ChatProperties properties;
     private final JwtUtil jwtUtil;
+    private final com.demo.scaffoldbackend.security.FileSecurityValidator fileSecurityValidator;
 
     @Override
     @Transactional
@@ -59,6 +60,8 @@ public class ChatFileServiceImpl implements ChatFileService {
         if (size > limit) {
             throw new BusinessException(413, image ? "图片不能超过 10MB" : "文件不能超过 100MB");
         }
+        // 扩展名白名单 + MIME 一致性 + 魔数校验，防止改后缀上传可执行文件
+        fileSecurityValidator.validate(file);
 
         String fileName = safeFileName(file.getOriginalFilename());
         String key = "chat/" + sessionId + "/" + LocalDateTime.now().format(MONTH_FORMAT)

@@ -27,7 +27,23 @@ public final class PermissionCatalog {
             new Item("policy", "政策资讯", "update", "修改资讯"),
             new Item("policy", "政策资讯", "delete", "删除资讯"),
             new Item("rbac", "权限管理", "view", "查看权限组"),
-            new Item("rbac", "权限管理", "manage", "管理权限组")
+            new Item("rbac", "权限管理", "manage", "管理权限组"),
+            new Item("school", "智能择校", "view", "查看择校数据"),
+            new Item("school", "智能择校", "manage", "管理院校与行为数据"),
+            new Item("mock", "独立模考", "view", "查看模考试卷"),
+            new Item("mock", "独立模考", "manage", "管理模考试卷与批改"),
+            new Item("chat", "实时消息", "view", "查看会话与消息"),
+            new Item("chat", "实时消息", "manage", "管理聊天资源与文件"),
+            new Item("interview", "复试面试", "view", "查看面试会话与报告"),
+            new Item("interview", "复试面试", "manage", "管理面试题库与配置"),
+            new Item("checkin", "学习中心", "view", "查看学习打卡数据"),
+            new Item("checkin", "学习中心", "manage", "管理学习中心配置"),
+            new Item("search", "全文搜索", "view", "使用全文检索"),
+            new Item("search", "全文搜索", "manage", "管理搜索索引与深分页演示"),
+            new Item("dashboard", "平台管理", "view", "查看平台概览与日志"),
+            new Item("dashboard", "平台管理", "manage", "管理平台资源"),
+            new Item("pipeline", "运行链路", "view", "查看链路与死信数据"),
+            new Item("pipeline", "运行链路", "manage", "重放死信与重建缓存")
     );
 
     private PermissionCatalog() {
