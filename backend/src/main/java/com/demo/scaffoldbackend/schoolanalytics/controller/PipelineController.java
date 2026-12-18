@@ -1,9 +1,14 @@
 package com.demo.scaffoldbackend.schoolanalytics.controller;
 
 import com.demo.scaffoldbackend.common.result.Result;
+import com.demo.scaffoldbackend.schoolanalytics.entity.SchoolDlqRecord;
 import com.demo.scaffoldbackend.schoolanalytics.pipeline.PipelineLogBuffer;
 import com.demo.scaffoldbackend.schoolanalytics.pipeline.PipelineStatusService;
+import com.demo.scaffoldbackend.schoolanalytics.service.HeatRecoveryService;
+import com.demo.scaffoldbackend.schoolanalytics.service.SchoolDlqService;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,9 +31,15 @@ import java.util.Map;
 public class PipelineController {
 
     private final PipelineStatusService statusService;
+    private final SchoolDlqService dlqService;
+    private final HeatRecoveryService recoveryService;
 
-    public PipelineController(PipelineStatusService statusService) {
+    public PipelineController(PipelineStatusService statusService,
+                              SchoolDlqService dlqService,
+                              HeatRecoveryService recoveryService) {
         this.statusService = statusService;
+        this.dlqService = dlqService;
+        this.recoveryService = recoveryService;
     }
 
     /** 链路总览：Kafka、Spring 微批、Flink 作业、日志缓冲 */
@@ -49,5 +60,24 @@ public class PipelineController {
                                                       @RequestParam(required = false) String eventType,
                                                       @RequestParam(required = false) String level) {
         return Result.success(statusService.logs(limit, eventType, level));
+    }
+
+    /** 死信事件列表：重试超限被隔离的坏消息，含错误原因与重试次数 */
+    @GetMapping("/dlq")
+    public Result<List<SchoolDlqRecord>> dlq(@RequestParam(defaultValue = "20") Integer limit) {
+        return Result.success(dlqService.list(limit));
+    }
+
+    /** 把一条死信原始载荷重新投回主主题，由主链路按 event_id 幂等补偿消费 */
+    @PostMapping("/dlq/{id}/replay")
+    public Result<SchoolDlqRecord> replayDlq(@PathVariable Long id) {
+        return Result.success(dlqService.replay(id));
+    }
+
+    /** 按行为事件明细重放，重建 Redis 热度榜、日计数与地区热度（MySQL 权威明细不动） */
+    @PostMapping("/recovery/replay")
+    public Result<Map<String, Object>> replayEvents(@RequestParam(required = false) Integer userId,
+                                                   @RequestParam(required = false) String schoolName) {
+        return Result.success(recoveryService.replay(userId, schoolName));
     }
 }

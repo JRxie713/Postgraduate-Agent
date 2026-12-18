@@ -6,10 +6,12 @@ import com.demo.scaffoldbackend.mapper.SchoolHeatStatMapper;
 import com.demo.scaffoldbackend.schoolanalytics.entity.SchoolBehaviorEventRecord;
 import com.demo.scaffoldbackend.schoolanalytics.entity.SchoolHeatStat;
 import com.demo.scaffoldbackend.schoolanalytics.kafka.SchoolBehaviorEvent;
+import com.demo.scaffoldbackend.schoolanalytics.kafka.SchoolBehaviorProducer;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -55,10 +58,14 @@ public class HeatAggregatorService {
     private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("HH:mm");
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
+    /** 单条事件落库失败的最大重试次数，超过后转入死信主题并提交位点，避免坏消息无限阻塞窗口 */
+    private static final int MAX_RETRY = 3;
+
     private final StringRedisTemplate redis;
     private final SchoolHeatStatMapper heatStatMapper;
     private final SchoolBehaviorEventMapper behaviorMapper;
     private final ObjectMapper objectMapper;
+    private final KafkaTemplate<String, String> kafkaTemplate;
     private final TransactionTemplate transactionTemplate;
 
     /** 保护窗口与事件缓冲区，消费线程累加、刷出线程交换都必须持锁 */
@@ -94,16 +101,18 @@ public class HeatAggregatorService {
                                  SchoolHeatStatMapper heatStatMapper,
                                  SchoolBehaviorEventMapper behaviorMapper,
                                  ObjectMapper objectMapper,
+                                 KafkaTemplate<String, String> kafkaTemplate,
                                  PlatformTransactionManager transactionManager) {
         this.redis = redis;
         this.heatStatMapper = heatStatMapper;
         this.behaviorMapper = behaviorMapper;
         this.objectMapper = objectMapper;
+        this.kafkaTemplate = kafkaTemplate;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     /** Kafka 消费线程调用：只做内存累加，不产生 IO；ack 延迟到落库成功 */
-    public void accumulate(SchoolBehaviorEvent event, Acknowledgment acknowledgment) {
+    public void accumulate(SchoolBehaviorEvent event, String payload, Acknowledgment acknowledgment) {
         if (event == null || event.getEventType() == null) {
             if (acknowledgment != null) {
                 acknowledgment.acknowledge();
@@ -130,7 +139,7 @@ public class HeatAggregatorService {
                 UserWindow window = userWindow.computeIfAbsent(event.getUserId(), k -> new UserWindow());
                 window.add(event, weight);
             }
-            eventBuffer.add(new PendingEvent(event, acknowledgment));
+            eventBuffer.add(new PendingEvent(event, payload, acknowledgment));
         }
         consumedTotal.incrementAndGet();
     }
@@ -198,10 +207,14 @@ public class HeatAggregatorService {
                 writeDatabase(batch.schools);
             });
         } catch (Exception e) {
-            // 失败：把整批窗口放回内存，下一个 5 秒重试；Kafka 位点未提交，进程崩溃也能重放
-            requeue(batch);
-            log.error("热度窗口落库失败，已放回内存等待重试：院校 {} 所，事件 {} 条，原因={}",
-                    batch.schools.size(), batch.events.size(), e.getMessage(), e);
+            // 失败：未超限的事件放回内存下一个 5 秒重试；重试超过上限的坏消息转死信并提交位点，
+            // 避免一条坏消息反复失败、阻塞整个窗口和后续事件的位点提交。
+            List<PendingEvent> dead = splitToDlq(batch, e);
+            if (!batch.events.isEmpty()) {
+                requeue(batch);
+            }
+            log.error("热度窗口落库失败：转死信 {} 条，回内存重试 {} 条，院校 {} 所，原因={}",
+                    dead.size(), batch.events.size(), batch.schools.size(), e.getMessage(), e);
             return;
         }
 
@@ -273,14 +286,77 @@ public class HeatAggregatorService {
 
     private void acknowledge(List<PendingEvent> events) {
         for (PendingEvent pending : events) {
-            if (pending.acknowledgment == null) {
-                continue;
+            ackOne(pending);
+        }
+    }
+
+    /** 单条位点提交；失败只告警，数据已落库，重启后由 event_id 幂等兜底 */
+    private void ackOne(PendingEvent pending) {
+        if (pending.acknowledgment == null) {
+            return;
+        }
+        try {
+            pending.acknowledgment.acknowledge();
+        } catch (Exception e) {
+            log.warn("Kafka 位点提交失败（数据已落库，重启后可能重复消费）：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 把重试达到上限的事件分流到死信主题。
+     *
+     * <p>超限事件先从本批聚合窗口扣除（口径与 Kafka 重放去重一致），再写死信、提交位点；
+     * 其余事件保留在 batch.events 里随窗口一起回内存重试。</p>
+     *
+     * @return 转入死信的事件列表
+     */
+    private List<PendingEvent> splitToDlq(Batch batch, Exception cause) {
+        List<PendingEvent> dead = new ArrayList<>();
+        List<PendingEvent> retryable = new ArrayList<>();
+        synchronized (windowLock) {
+            for (PendingEvent pending : batch.events) {
+                pending.retryCount++;
+                if (pending.retryCount >= MAX_RETRY) {
+                    dead.add(pending);
+                } else {
+                    retryable.add(pending);
+                }
             }
-            try {
-                pending.acknowledgment.acknowledge();
-            } catch (Exception e) {
-                log.warn("Kafka 位点提交失败（数据已落库，重启后可能重复消费）：{}", e.getMessage());
+        }
+        if (!dead.isEmpty()) {
+            subtractDuplicates(batch.schools, batch.users, dead);
+            for (PendingEvent pending : dead) {
+                sendToDlq(pending, cause);
+                ackOne(pending);
             }
+        }
+        batch.events.clear();
+        batch.events.addAll(retryable);
+        return dead;
+    }
+
+    /** 把坏消息原始载荷、异常原因与重试次数写入死信主题，供事后排查与人工补偿 */
+    private void sendToDlq(PendingEvent pending, Exception cause) {
+        SchoolBehaviorEvent event = pending.event;
+        try {
+            Map<String, Object> dead = new LinkedHashMap<>();
+            dead.put("eventId", event.getEventId());
+            dead.put("userId", event.getUserId());
+            dead.put("eventType", event.getEventType());
+            dead.put("schoolName", event.getSchoolName());
+            dead.put("payload", pending.payload);
+            dead.put("error", cause == null || cause.getMessage() == null ? "unknown" : cause.getMessage());
+            dead.put("retryCount", pending.retryCount);
+            dead.put("failedAt", System.currentTimeMillis());
+            String key = event.getSchoolName() == null || event.getSchoolName().isBlank()
+                    ? "user-" + event.getUserId() : event.getSchoolName();
+            kafkaTemplate.send(SchoolBehaviorProducer.DLQ_TOPIC, key,
+                    objectMapper.writeValueAsString(dead));
+            log.warn("事件已转入死信主题：eventId={}, type={}, school={}, retry={}",
+                    event.getEventId(), event.getEventType(), event.getSchoolName(), pending.retryCount);
+        } catch (Exception dlqEx) {
+            // 死信也失败只能落日志：原消息位点已提交，继续阻塞会拖垮后续所有事件
+            log.error("死信消息转发失败：eventId={}, 原因={}", event.getEventId(), dlqEx.getMessage());
         }
     }
 
@@ -302,7 +378,7 @@ public class HeatAggregatorService {
             // 1) 今日热度榜（ZSet）
             String heatKey = "school:analytics:heat:" + date;
             redis.opsForZSet().incrementScore(heatKey, school, c.score);
-            redis.expire(heatKey, java.time.Duration.ofDays(7));
+            expireJittered(heatKey, 7 * 86400L);
 
             // 2) 小时明细（Hash），用于趋势与排行榜明细
             String statKey = "school:analytics:stat:" + hourKey;
@@ -313,7 +389,7 @@ public class HeatAggregatorService {
             incrementHash(statKey, "COMPARE", c.compare);
             incrementHash(statKey, "POLICY_CLICK", c.policyClick);
             incrementHash(statKey, "STAY_SECONDS", c.staySeconds);
-            redis.expire(statKey, java.time.Duration.ofHours(48));
+            expireJittered(statKey, 48 * 3600L);
 
             // 3) 日汇总计数（Hash），排行榜直接读取，避免扫全部小时键
             String viewKey = "school:analytics:daily:VIEW:" + date;
@@ -324,21 +400,21 @@ public class HeatAggregatorService {
             incrementHash(searchKey, school, c.search);
             incrementHash(favoriteKey, school, c.favorite);
             incrementHash(compareKey, school, c.compare);
-            redis.expire(viewKey, java.time.Duration.ofDays(7));
-            redis.expire(searchKey, java.time.Duration.ofDays(7));
-            redis.expire(favoriteKey, java.time.Duration.ofDays(7));
-            redis.expire(compareKey, java.time.Duration.ofDays(7));
+            expireJittered(viewKey, 7 * 86400L);
+            expireJittered(searchKey, 7 * 86400L);
+            expireJittered(favoriteKey, 7 * 86400L);
+            expireJittered(compareKey, 7 * 86400L);
 
             // 4) 分钟级趋势（Hash：分钟 -> JSON 增量）
             String trendKey = "school:analytics:trend:" + school + ":" + date;
             mergeTrend(trendKey, minute, c);
-            redis.expire(trendKey, java.time.Duration.ofDays(3));
+            expireJittered(trendKey, 3 * 86400L);
 
             // 5) 地区热度（ZSet）
             if (c.region != null && !c.region.isBlank()) {
                 String regionKey = "school:analytics:region:" + date;
                 redis.opsForZSet().incrementScore(regionKey, c.region, c.score);
-                redis.expire(regionKey, java.time.Duration.ofDays(7));
+                expireJittered(regionKey, 7 * 86400L);
             }
         }
     }
@@ -348,6 +424,16 @@ public class HeatAggregatorService {
             return;
         }
         redis.opsForHash().increment(key, field, delta);
+    }
+
+    /** TTL 叠加 0~10% 随机抖动，避免一批缓存同一时刻集中过期造成缓存雪崩 */
+    private void expireJittered(String key, long baseSeconds) {
+        long jitter = ThreadLocalRandom.current().nextLong(0, Math.max(1, baseSeconds / 10));
+        try {
+            redis.expire(key, java.time.Duration.ofSeconds(baseSeconds + jitter));
+        } catch (Exception ignored) {
+            // 过期时间刷新失败不影响本次聚合，下一个窗口还会再写
+        }
     }
 
     /** 分钟桶是「读-改-写」，窗口很小且单实例消费，热点冲突可忽略 */
@@ -485,7 +571,7 @@ public class HeatAggregatorService {
             incrementHash(counterKey, "COMPARE", window.compare);
             incrementHash(counterKey, "POLICY_CLICK", window.policyClick);
             incrementHash(counterKey, "STAY_SECONDS", window.staySeconds);
-            redis.expire(counterKey, java.time.Duration.ofDays(2));
+            expireJittered(counterKey, 2 * 86400L);
 
             String schoolKey = "school:analytics:user:schools:" + userId + ":" + date;
             for (Map.Entry<String, Integer> touch : window.schoolScores.entrySet()) {
@@ -494,7 +580,7 @@ public class HeatAggregatorService {
                 }
                 redis.opsForZSet().incrementScore(schoolKey, touch.getKey(), touch.getValue());
             }
-            redis.expire(schoolKey, java.time.Duration.ofDays(2));
+            expireJittered(schoolKey, 2 * 86400L);
             redis.opsForHash().put(counterKey, "UPDATED_AT", String.valueOf(System.currentTimeMillis()));
         }
     }
@@ -662,13 +748,16 @@ public class HeatAggregatorService {
         }
     }
 
-    /** 原始事件 + 对应的 Kafka 位点提交句柄 */
+    /** 原始事件 + 原始消息载荷 + 对应的 Kafka 位点提交句柄 + 落库重试次数 */
     private static class PendingEvent {
         final SchoolBehaviorEvent event;
+        final String payload;
         final Acknowledgment acknowledgment;
+        int retryCount;
 
-        PendingEvent(SchoolBehaviorEvent event, Acknowledgment acknowledgment) {
+        PendingEvent(SchoolBehaviorEvent event, String payload, Acknowledgment acknowledgment) {
             this.event = event;
+            this.payload = payload;
             this.acknowledgment = acknowledgment;
         }
     }

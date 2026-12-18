@@ -37,7 +37,7 @@ public class SchoolHeatStreamConsumer {
         try {
             SchoolBehaviorEvent event = objectMapper.readValue(payload, SchoolBehaviorEvent.class);
             // 位点延迟到 5 秒微批落库成功后再提交；这里只把消息与 ack 一起进内存窗口
-            aggregator.accumulate(event, acknowledgment);
+            aggregator.accumulate(event, payload, acknowledgment);
             log.debug("流式计算收到事件：type={}, school={}, user={}",
                     event.getEventType(), event.getSchoolName(), event.getUserId());
         } catch (Exception e) {

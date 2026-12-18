@@ -2,12 +2,14 @@ package com.demo.scaffoldbackend.schoolanalytics.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.demo.scaffoldbackend.common.exception.BusinessException;
+import com.demo.scaffoldbackend.mapper.SchoolBehaviorEventMapper;
 import com.demo.scaffoldbackend.mapper.SchoolHeatStatMapper;
 import com.demo.scaffoldbackend.schoolanalytics.entity.SchoolHeatStat;
 import com.demo.scaffoldbackend.schoolanalytics.service.HeatAggregatorService.Counters;
 import com.demo.scaffoldbackend.schoolanalytics.vo.BehaviorProfileVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.HeatRankingVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.HeatTrendVO;
+import com.demo.scaffoldbackend.schoolanalytics.vo.HistoryViewVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -44,14 +46,23 @@ public class SchoolHeatQueryService {
 
     private final StringRedisTemplate redis;
     private final SchoolHeatStatMapper heatStatMapper;
+    private final SchoolBehaviorEventMapper behaviorMapper;
     private final ObjectMapper objectMapper;
 
     public SchoolHeatQueryService(StringRedisTemplate redis,
                                   SchoolHeatStatMapper heatStatMapper,
+                                  SchoolBehaviorEventMapper behaviorMapper,
                                   ObjectMapper objectMapper) {
         this.redis = redis;
         this.heatStatMapper = heatStatMapper;
+        this.behaviorMapper = behaviorMapper;
         this.objectMapper = objectMapper;
+    }
+
+    /** 当前用户历史浏览记录：按院校去重，最近浏览时间倒序 */
+    public List<HistoryViewVO> historyViews(Integer userId, int limit) {
+        int size = Math.max(1, Math.min(limit, 30));
+        return behaviorMapper.selectRecentViews(userId, size);
     }
 
     /** 今日热度榜：Redis ZSet 优先，Redis 无数据时回落到 MySQL 小时统计求和 */
@@ -173,18 +184,35 @@ public class SchoolHeatQueryService {
         return vo;
     }
 
-    /** 某院校今日累计热度，Redis 优先，缺失时读库 */
+    /** 某院校今日累计热度，Redis 优先，缺失时读库；空结果写短 TTL 空标记防缓存穿透 */
     public double todayScore(String school) {
         String day = LocalDate.now(ZONE).format(DATE);
         Double score = redis.opsForZSet().score("school:analytics:heat:" + day, school);
         if (score != null) {
             return round(score);
         }
+        String nullKey = "school:analytics:null:score:" + school + ":" + day;
+        if (Boolean.TRUE.equals(redis.hasKey(nullKey))) {
+            return 0D;
+        }
         LocalDateTime start = LocalDate.now(ZONE).atStartOfDay();
         List<SchoolHeatStat> rows = heatStatMapper.selectList(new LambdaQueryWrapper<SchoolHeatStat>()
                 .eq(SchoolHeatStat::getSchoolName, school)
                 .ge(SchoolHeatStat::getStatHour, start));
-        return round(rows.stream().mapToDouble(r -> r.getHeatScore() == null ? 0D : r.getHeatScore()).sum());
+        double sum = rows.stream().mapToDouble(r -> r.getHeatScore() == null ? 0D : r.getHeatScore()).sum();
+        if (sum <= 0) {
+            markNullValue(nullKey);
+        }
+        return round(sum);
+    }
+
+    /** 空结果短 TTL 标记：短时间内重复查询不存在/零热度院校不再回打数据库 */
+    private void markNullValue(String key) {
+        try {
+            redis.opsForValue().set(key, "1", java.time.Duration.ofSeconds(60L));
+        } catch (Exception ignored) {
+            // 空标记写入失败不影响本次查询，下一次请求再回源即可
+        }
     }
 
     /** 今日该院校某一类行为总量，供对比页与排行榜展示 */

@@ -16,6 +16,7 @@ import com.demo.scaffoldbackend.schoolanalytics.vo.EventIngestVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.EventLogConfigVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.HeatRankingVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.HeatTrendVO;
+import com.demo.scaffoldbackend.schoolanalytics.vo.HistoryViewVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.RecommendResultVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SchoolCompareVO;
 import com.demo.scaffoldbackend.schoolanalytics.vo.SchoolOptionVO;
@@ -115,6 +116,14 @@ public class SchoolAnalyticsController {
     public Result<BehaviorProfileVO> profile(@PathVariable Integer userId) {
         CurrentUser.assertSelfOrAdmin(userId);
         return Result.success(heatQueryService.profile(userId));
+    }
+
+    /** 当前用户历史浏览记录：按院校去重，最近浏览时间倒序 */
+    @GetMapping("/heat/history")
+    public Result<List<HistoryViewVO>> history(@RequestParam Integer userId,
+                                               @RequestParam(defaultValue = "10") Integer limit) {
+        CurrentUser.assertSelfOrAdmin(userId);
+        return Result.success(heatQueryService.historyViews(userId, limit));
     }
 
     /** 流计算链路运行状态：已消费事件数，用于演示「数据确实流过去了」 */
