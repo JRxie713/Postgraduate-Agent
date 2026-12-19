@@ -20,4 +20,10 @@ public class ChatChunkCheckVO {
 
     /** 每个已收分片的 SHA-256，key 为分片序号；前端比对后可发现服务端上已损坏的分片 */
     private Map<Integer, String> chunkHashes;
+
+    /** true 表示整文件哈希已命中，无需再上传分片 */
+    private boolean instant;
+
+    /** 秒传命中后返回当前会话可用的附件记录 */
+    private ChatFileVO file;
 }

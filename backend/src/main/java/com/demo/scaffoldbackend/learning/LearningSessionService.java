@@ -269,7 +269,7 @@ public class LearningSessionService {
         List<Map<String, Object>> rows;
         if ("MOCK".equals(source)) {
             rows = db.queryForList(
-                "select e.start_time,p.duration_minutes,e.exam_status from mock_exam e join mock_paper p"
+                "select e.start_time,p.duration_minutes,p.duration_seconds,e.exam_status from mock_exam e join mock_paper p"
                     + " on p.id=e.paper_id where e.id=? and e.user_id=?",
                 businessId,
                 userId
@@ -280,8 +280,11 @@ public class LearningSessionService {
                 throw new BusinessException(409, "考试已结束");
             }
             Map<String, Object> r = rows.get(0);
-            long end =
-                StudyTime.epochMillis(r.get("start_time")) + ((Number) r.get("duration_minutes")).longValue() * 60_000;
+            Number durationSeconds = (Number) r.get("duration_seconds");
+            long durationMillis = durationSeconds != null && durationSeconds.longValue() > 0
+                ? durationSeconds.longValue() * 1000
+                : ((Number) r.get("duration_minutes")).longValue() * 60_000;
+            long end = StudyTime.epochMillis(r.get("start_time")) + durationMillis;
             if (now >= end) {
                 throw new BusinessException(409, "考试时间已到");
             }

@@ -23,21 +23,13 @@ Canal Server (Docker, :11111)  ──解析 binlog──►  后端 CanalConsume
 
 ---
 
-## 二、前置条件（已由开发环境配置完成，无需重复操作）
+## 二、前置条件与 2026-12-19 本机实际边界
 
-> 以下操作在本机 MySQL 上已执行，确认过状态：
+1. **binlog 已开启**：本机 MySQL `5.5.32-log`，实测 `log_bin=ON`、`binlog_format=ROW`。MySQL 5.5 不提供 `binlog_row_image`，不要把该变量的查询失败误判为 ROW 模式不可用；支持该变量的新版本应设为 `FULL`。
+2. **Canal 复制账号已修复**：专用账号已授予 `SELECT, REPLICATION SLAVE, REPLICATION CLIENT`，并重启 `canal-server` 使配置生效。账号密码不写入文档；新机器应使用自己的凭据配置。
+3. **表引擎未被本次验收改动**：实际 `question_content`、`school_major`、`policy_notice` 为 MyISAM，`interview_question_bank` 为 InnoDB。MyISAM 的增删改可以产生 ROW binlog，但不提供事务保证；本轮只验收真实同步链路，不把结果扩大为事务一致性证明。生产环境如需事务一致性，应另行评估并转换为 InnoDB。
 
-1. **开启 binlog（ROW 格式）**：`log_bin=ON`、`binlog_format=ROW`、`binlog_row_image=FULL`。
-2. **创建 Canal 复制账号**：`canal` / `canal123456`，授予 `SELECT, REPLICATION SLAVE, REPLICATION CLIENT`。
-3. **搜索表转 InnoDB**（原 SQL 是 MyISAM，不支持行级 binlog）：
-   ```sql
-   ALTER TABLE kaoyan.question_content ENGINE=InnoDB;
-   ALTER TABLE kaoyan.school_major ENGINE=InnoDB;
-   ALTER TABLE kaoyan.policy_notice ENGINE=InnoDB;
-   -- interview_question_bank 原本就是 InnoDB
-   ```
-
-如需在**新机器**上复现，执行以上 SQL 即可。
+如需在新机器复现，应开启 ROW binlog、创建具备上述权限的 Canal 账号，并按实际 MySQL 版本核对配置。
 
 ---
 
@@ -118,7 +110,7 @@ curl http://127.0.0.1:9200/_cat/plugins?v
 
 应能看到 `analysis-ik`。
 
-> **降级说明**：如果暂时不装 IK，后端索引初始化会自动用 `standard` 分词器建索引，同步功能仍可用，只是中文分词效果差。装上 IK 后调用一次重建接口（见下文）即可切换。
+> **当前降级边界**：2026-12-19 本轮实测 `_cat/plugins` 中没有 `analysis-ik`，当前业务索引使用 `standard` 分词器。Canal 同步和深分页接口可以在此模式下验收，但不能据此宣称 IK 中文分词效果已验收。装上与 ES 版本严格匹配的 IK 后，需调用一次重建接口（见下文）并重新验证中文分词与相关性排序。
 
 ---
 
@@ -170,7 +162,20 @@ curl http://127.0.0.1:9200/kaoyan_search/_count
    ```
    后端日志出现 `[CANAL] delete ...`，ES 中对应文档消失。
 
-> 实测结果：全量同步 65 条与 MySQL 行数完全一致；`UPDATE` 后约 3~6 秒 ES 文档即更新，还原后同样实时回写，`_count` 始终为 65。
+> 实测结果：全量同步 65 条与 MySQL 行数完全一致。2026-12-19 最终独立验收使用临时 `policy_notice` 数据，真实执行 MySQL `INSERT`、`UPDATE`、`DELETE`，由 Canal Server 和后端消费者同步到 `kaoyan_search`：新增后 1052 ms 在 ES 读到对应文档且标题匹配，修改后 551 ms 读到新标题，删除后 1066 ms 确认文档消失。每一阶段均直接检查 ES 文档状态，不以消费者启动日志代替验收。验收结束后临时政策、一次性 STUDENT / ADMIN 及其用户组关系均已清理，业务索引恢复为 65 条。
+
+### 超过 10000 条窗口的真实深分页验收（2026-12-19）
+
+本轮使用管理员 `search:manage` 权限，在独立索引 `kaoyan_deep_demo` 中实际生成并可见 **50,000 条**文档，未污染业务索引 `kaoyan_search`。`GET /api/search/deep/stats` 返回 `exists=true`、`docCount=50000`、`maxResultWindow=10000`；ES 索引默认值也确认是 `10000`。
+
+| 验收项 | 实际请求 | 结果 |
+|---|---|---|
+| 游标深分页 | `GET /api/search/deep?keyword=考研&anchor=10000&size=20` | 通过；返回连续 `seq=10001..10020`，`nextAnchor=10020`，本次 `tookMillis=263`、ES 上报 `took=241ms` |
+| 传统深偏移对照 | `GET /api/search/deep/offset?from=10000&size=20` | 按预期拒绝；`data.success=false`，明确提示 `from + size ... [10000] but was [10020]` |
+
+因此，超过默认窗口后必须携带上一页返回的 `anchor` 使用 `search_after`，不能把 `from + size` 当作无限分页。外层业务响应可能仍为 `code=200`，验收时必须继续检查 `data.success` 和具体错误，不能只看 HTTP 200。
+
+独立索引 `kaoyan_deep_demo` 及其 50,000 条演示数据保留用于后续演示；它们不属于业务全文索引，不计入业务文档数。
 
 ---
 

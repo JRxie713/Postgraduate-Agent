@@ -5,13 +5,17 @@ const BASE = '/api'
 /** 模考试卷列表 */
 export const listMockPapers = () => request('/mock/papers')
 
-/** 开始考试（若存在未超时的进行中记录则续考） */
+/** 开始考试（进行中记录直接续考，已到期记录用于结算） */
 export const startMockExam = (paperId) =>
   request('/mock/exams/start', { method: 'POST', body: { paperId } })
 
 /** 自动保存答案 */
-export const saveMockAnswer = (examId, questionId, userAnswer) =>
-  request(`/mock/exams/${examId}/answers`, { method: 'PUT', body: { questionId, userAnswer } })
+export const saveMockAnswer = (examId, questionId, userAnswer, keepalive = false) =>
+  request(`/mock/exams/${examId}/answers`, {
+    method: 'PUT',
+    body: { questionId, userAnswer },
+    keepalive
+  })
 
 /** 主观题上传文字或图片（图片由后端 OCR） */
 export async function uploadSubjective(examId, { questionId, text = '', file = null } = {}) {

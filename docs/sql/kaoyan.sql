@@ -98,7 +98,7 @@ CREATE TABLE `mock_exam` (
                              PRIMARY KEY (`id`),
                              KEY `FK_mock_exam_user_id` (`user_id`),
                              KEY `FK_mock_exam_paper_id` (`paper_id`)
-) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='表8模考记录表';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='表8模考记录表';
 
 DROP TABLE IF EXISTS `plan_task`;
 CREATE TABLE `plan_task` (
@@ -258,8 +258,9 @@ CREATE TABLE `user_answer_record` (
                                       KEY `IDX_user_anord_user_id55C4` (`user_id`),
                                       KEY `IDX_user_anord_paper_id6CDE` (`paper_id`),
                                       KEY `FK_user_anord_mock_ex_id4D92` (`mock_exam_id`),
-                                      KEY `FK_user_anord_questio_id5950` (`question_id`)
-) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户答题分区表';
+                                      KEY `FK_user_anord_questio_id5950` (`question_id`),
+                                      UNIQUE KEY `UK_mock_exam_question` (`mock_exam_id`, `question_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户答题分区表';
 
 DROP TABLE IF EXISTS `user_profile`;
 CREATE TABLE `user_profile` (
@@ -445,7 +446,9 @@ CREATE TABLE IF NOT EXISTS `chat_file` (
                                            `file_size`     BIGINT       NOT NULL DEFAULT 0 COMMENT '文件大小（字节）',
                                            `content_type`  VARCHAR(128) DEFAULT NULL COMMENT 'MIME 类型',
                                            `storage_key`   VARCHAR(512) NOT NULL COMMENT '对象存储 key（OSS 或本机相对路径）',
+                                           `file_sha256`   CHAR(64)     DEFAULT NULL COMMENT '整文件 SHA-256，用于秒传去重',
                                            `create_time`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '上传时间',
                                            PRIMARY KEY (`id`),
-                                           KEY `idx_session` (`session_id`)
+                                           KEY `idx_session` (`session_id`),
+                                           KEY `idx_file_sha256` (`file_sha256`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '聊天附件表';

@@ -90,8 +90,8 @@ function onSendText(text) {
   }
 }
 
-async function onSendFile(file) {
-  await sendFile(file)
+async function onSendFile(file, options) {
+  await sendFile(file, options)
 }
 
 async function onRecall(messageId) {

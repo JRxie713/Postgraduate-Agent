@@ -98,8 +98,8 @@ public class SearchIndexInitializer implements ApplicationRunner {
         return "{\"number_of_shards\":1,\"number_of_replicas\":0}";
     }
 
-    private String buildMapping(String analyzer, String searchAnalyzer) {
-        // 统一模板：文本字段使用指定分词器，其余字段为 keyword / 数值
+    String buildMapping(String analyzer, String searchAnalyzer) {
+        // 分词检索字段用 text；精确筛选、排序、聚合字段用 keyword / 数值，二者不能混用
         return "{"
                 + "\"properties\":{"
                 + "\"docType\":{\"type\":\"keyword\"},"

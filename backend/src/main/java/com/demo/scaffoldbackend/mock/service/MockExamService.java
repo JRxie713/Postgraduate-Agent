@@ -1,6 +1,7 @@
 package com.demo.scaffoldbackend.mock.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.demo.scaffoldbackend.common.exception.BusinessException;
 import com.demo.scaffoldbackend.mapper.MockAnswerRecordMapper;
 import com.demo.scaffoldbackend.mapper.MockExamRecordMapper;
@@ -48,6 +49,7 @@ public class MockExamService {
 
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String STATUS_ONGOING = "ONGOING";
+    private static final String STATUS_SUBMITTING = "SUBMITTING";
     private static final String STATUS_SUBMITTED = "SUBMITTED";
     private static final String TYPE_SUBJECTIVE = "SUBJECTIVE";
 
@@ -90,7 +92,8 @@ public class MockExamService {
             vo.setId(paper.getId());
             vo.setPaperName(paper.getPaperName());
             vo.setExamSubject(paper.getExamSubject());
-            vo.setDurationMinutes(paper.getDurationMinutes());
+            vo.setDurationMinutes(durationMinutesOf(paper));
+            vo.setDurationSeconds(durationSecondsOf(paper));
             vo.setTotalScore(paper.getTotalScore());
             vo.setDescription(paper.getDescription());
             vo.setQuestionCount(snapshotsOf(paper.getId()).size());
@@ -115,18 +118,15 @@ public class MockExamService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        int duration = durationOf(paper);
 
-        // 同一试卷存在未超时的进行中考试时优先续考，避免重复生成记录
+        // 进行中的考试始终先恢复；已到期的记录由前端立即交卷，只结算截止前已保存的答案。
         List<MockExamRecord> ongoing = examMapper.selectList(new LambdaQueryWrapper<MockExamRecord>()
                 .eq(MockExamRecord::getUserId, userId)
                 .eq(MockExamRecord::getPaperId, paper.getId())
                 .eq(MockExamRecord::getExamStatus, STATUS_ONGOING)
                 .orderByDesc(MockExamRecord::getId));
-        for (MockExamRecord record : ongoing) {
-            if (record.getStartTime() != null && record.getStartTime().plusMinutes(duration).isAfter(now)) {
-                return buildStart(record, paper);
-            }
+        if (!ongoing.isEmpty()) {
+            return buildStart(ongoing.get(0), paper);
         }
 
         MockExamRecord exam = new MockExamRecord();
@@ -165,7 +165,6 @@ public class MockExamService {
 
     // ===== 主观题文本 / 图片上传（图片自动 OCR） =====
 
-    @Transactional
     public MockSubjectiveUploadVO uploadSubjective(Integer examId, Integer questionId, String text,
                                                    MultipartFile file, Integer userId) {
         MockExamRecord exam = ensureExam(examId, userId);
@@ -188,9 +187,9 @@ public class MockExamService {
 
         if (file != null && !file.isEmpty()) {
             try {
-                byte[] bytes = file.getBytes();
-                imageUrl = fileService.store(bytes, file.getOriginalFilename(), file.getContentType());
+                imageUrl = fileService.store(file);
                 if (answerText.isEmpty() && aiGradingService.aiEnabled()) {
+                    byte[] bytes = file.getBytes();
                     String recognized = aiGradingService.ocr(bytes, file.getContentType());
                     if (recognized != null && !recognized.isBlank()) {
                         answerText = recognized.trim();
@@ -221,11 +220,16 @@ public class MockExamService {
 
     // ===== 交卷与自动判分 =====
 
-    @Transactional
     public MockReportVO submit(Integer examId, Integer userId) {
         MockExamRecord exam = ensureExam(examId, userId);
         if (STATUS_SUBMITTED.equalsIgnoreCase(exam.getExamStatus())) {
             return report(examId, userId);
+        }
+        if (STATUS_SUBMITTING.equalsIgnoreCase(exam.getExamStatus())) {
+            throw new BusinessException(409, "本次模考正在评分，请稍后查看报告");
+        }
+        if (!STATUS_ONGOING.equalsIgnoreCase(exam.getExamStatus())) {
+            throw new BusinessException(409, "当前考试状态不允许交卷");
         }
         MockPaper paper = requirePaper(exam.getPaperId());
         List<MockQuestionSnapshot> snapshots = snapshotsOf(paper.getId());
@@ -233,90 +237,116 @@ public class MockExamService {
             throw new BusinessException(400, "试卷暂无题目，无法交卷");
         }
 
-        Map<Integer, MockAnswerRecord> answerMap = answersOf(exam.getId());
-        Map<Integer, MockSubjectiveGrade> gradeMap = gradesOf(exam.getId());
-        LocalDateTime now = LocalDateTime.now();
-
-        double objectiveScore = 0;
-        double objectiveTotal = 0;
-        double subjectiveScore = 0;
-        double subjectiveTotal = 0;
-        int objectiveCount = 0;
-        int correctCount = 0;
-
-        for (MockQuestionSnapshot snapshot : snapshots) {
-            double maxScore = snapshot.getScore() == null ? 0 : snapshot.getScore();
-            MockAnswerRecord record = answerMap.get(snapshot.getId());
-            String answer = record == null ? null : record.getUserAnswer();
-
-            if (TYPE_SUBJECTIVE.equalsIgnoreCase(snapshot.getQType())) {
-                AiGradingService.GradeResult result = aiGradingService.grade(
-                        snapshot.getQuestionText(), snapshot.getReferenceAnswer(), snapshot.getKeywords(),
-                        answer, maxScore);
-                MockSubjectiveGrade grade = gradeMap.get(snapshot.getId());
-                if (grade == null) {
-                    grade = new MockSubjectiveGrade();
-                    grade.setExamId(exam.getId());
-                    grade.setQuestionId(snapshot.getId());
-                    grade.setUserId(userId);
-                    grade.setMaxScore(maxScore);
-                    grade.setCreateTime(now);
-                }
-                grade.setAnswerText(answer);
-                grade.setScore(result.getScore());
-                grade.setAiComment(result.getComment());
-                grade.setImprovement(result.getImprovement());
-                grade.setGradeSource(result.getSource());
-                grade.setMaxScore(maxScore);
-                grade.setUpdateTime(now);
-                if (grade.getId() == null) {
-                    gradeMapper.insert(grade);
-                } else {
-                    gradeMapper.updateById(grade);
-                }
-
-                if (record != null) {
-                    record.setIsCorrect(null);
-                    record.setScoreObtain(result.getScore());
-                    record.setUpdateTime(now);
-                    answerMapper.updateById(record);
-                }
-                subjectiveScore += result.getScore();
-                subjectiveTotal += maxScore;
-            } else {
-                boolean correct = isCorrect(snapshot.getQType(), snapshot.getReferenceAnswer(), answer);
-                double obtain = correct ? maxScore : 0;
-                if (record != null) {
-                    record.setIsCorrect(correct);
-                    record.setScoreObtain(obtain);
-                    record.setUpdateTime(now);
-                    answerMapper.updateById(record);
-                }
-                if (correct) {
-                    correctCount++;
-                }
-                objectiveCount++;
-                objectiveScore += obtain;
-                objectiveTotal += maxScore;
+        LocalDateTime submitTime = LocalDateTime.now();
+        int claimed = examMapper.update(null, new UpdateWrapper<MockExamRecord>()
+                .set("exam_status", STATUS_SUBMITTING)
+                .set("submit_time", submitTime)
+                .set("update_time", submitTime)
+                .eq("id", examId)
+                .eq("user_id", userId)
+                .eq("exam_status", STATUS_ONGOING));
+        if (claimed != 1) {
+            MockExamRecord latest = ensureExam(examId, userId);
+            if (STATUS_SUBMITTED.equalsIgnoreCase(latest.getExamStatus())) {
+                return report(examId, userId);
             }
+            throw new BusinessException(409, "本次模考正在交卷，请勿重复提交");
         }
+        exam.setExamStatus(STATUS_SUBMITTING);
+        exam.setSubmitTime(submitTime);
 
-        double total = round1(objectiveScore + subjectiveScore);
-        exam.setScore(total);
-        exam.setSubmitTime(now);
-        exam.setExamStatus(STATUS_SUBMITTED);
-        exam.setEstimateRange("客观题 " + numberText(objectiveScore) + "/" + numberText(objectiveTotal)
-                + " · 主观题 " + numberText(subjectiveScore) + "/" + numberText(subjectiveTotal));
-        exam.setUpdateTime(now);
-        examMapper.updateById(exam);
-        return report(examId, userId);
+        try {
+            // AI/OCR 等外部调用不放在数据库事务中，避免逐题请求长期占用连接。
+            Map<Integer, MockAnswerRecord> answerMap = answersOf(exam.getId());
+            Map<Integer, MockSubjectiveGrade> gradeMap = gradesOf(exam.getId());
+            double objectiveScore = 0;
+            double objectiveTotal = 0;
+            double subjectiveScore = 0;
+            double subjectiveTotal = 0;
+
+            for (MockQuestionSnapshot snapshot : snapshots) {
+                double maxScore = snapshot.getScore() == null ? 0 : snapshot.getScore();
+                MockAnswerRecord record = answerMap.get(snapshot.getId());
+                String answer = record == null ? null : record.getUserAnswer();
+
+                if (TYPE_SUBJECTIVE.equalsIgnoreCase(snapshot.getQType())) {
+                    AiGradingService.GradeResult result = aiGradingService.grade(
+                            snapshot.getQuestionText(), snapshot.getReferenceAnswer(), snapshot.getKeywords(),
+                            answer, maxScore);
+                    MockSubjectiveGrade grade = gradeMap.get(snapshot.getId());
+                    if (grade == null) {
+                        grade = new MockSubjectiveGrade();
+                        grade.setExamId(exam.getId());
+                        grade.setQuestionId(snapshot.getId());
+                        grade.setUserId(userId);
+                        grade.setMaxScore(maxScore);
+                        grade.setCreateTime(submitTime);
+                    }
+                    grade.setAnswerText(answer);
+                    grade.setScore(result.getScore());
+                    grade.setAiComment(result.getComment());
+                    grade.setImprovement(result.getImprovement());
+                    grade.setGradeSource(result.getSource());
+                    grade.setMaxScore(maxScore);
+                    grade.setUpdateTime(submitTime);
+                    if (grade.getId() == null) {
+                        gradeMapper.insert(grade);
+                    } else {
+                        gradeMapper.updateById(grade);
+                    }
+
+                    if (record != null) {
+                        record.setIsCorrect(null);
+                        record.setScoreObtain(result.getScore());
+                        record.setUpdateTime(submitTime);
+                        answerMapper.updateById(record);
+                    }
+                    subjectiveScore += result.getScore();
+                    subjectiveTotal += maxScore;
+                } else {
+                    boolean correct = isCorrect(snapshot.getQType(), snapshot.getReferenceAnswer(), answer);
+                    double obtain = correct ? maxScore : 0;
+                    if (record != null) {
+                        record.setIsCorrect(correct);
+                        record.setScoreObtain(obtain);
+                        record.setUpdateTime(submitTime);
+                        answerMapper.updateById(record);
+                    }
+                    objectiveScore += obtain;
+                    objectiveTotal += maxScore;
+                }
+            }
+
+            double total = round1(objectiveScore + subjectiveScore);
+            exam.setScore(total);
+            exam.setExamStatus(STATUS_SUBMITTED);
+            exam.setEstimateRange("客观题 " + numberText(objectiveScore) + "/" + numberText(objectiveTotal)
+                    + " · 主观题 " + numberText(subjectiveScore) + "/" + numberText(subjectiveTotal));
+            exam.setUpdateTime(LocalDateTime.now());
+            examMapper.updateById(exam);
+            return report(examId, userId);
+        } catch (RuntimeException ex) {
+            // 评分过程中出现异常时允许重试；已生成的逐题结果会在下次交卷时覆盖。
+            examMapper.update(null, new UpdateWrapper<MockExamRecord>()
+                    .set("exam_status", STATUS_ONGOING)
+                    .set("submit_time", null)
+                    .set("update_time", LocalDateTime.now())
+                    .eq("id", examId)
+                    .eq("exam_status", STATUS_SUBMITTING));
+            exam.setExamStatus(STATUS_ONGOING);
+            exam.setSubmitTime(null);
+            throw ex;
+        }
     }
 
     // ===== 成绩报告 =====
 
     public MockReportVO report(Integer examId, Integer userId) {
         MockExamRecord exam = ensureExam(examId, userId);
-        if (STATUS_ONGOING.equalsIgnoreCase(exam.getExamStatus())) {
+        if (STATUS_SUBMITTING.equalsIgnoreCase(exam.getExamStatus())) {
+            throw new BusinessException(409, "本次模考正在评分，请稍后查看报告");
+        }
+        if (!STATUS_SUBMITTED.equalsIgnoreCase(exam.getExamStatus())) {
             throw new BusinessException(409, "本次模考尚未交卷，暂无成绩报告");
         }
         MockPaper paper = requirePaper(exam.getPaperId());
@@ -480,14 +510,15 @@ public class MockExamService {
         }
 
         LocalDateTime startTime = exam.getStartTime() == null ? LocalDateTime.now() : exam.getStartTime();
-        LocalDateTime deadline = startTime.plusMinutes(durationOf(paper));
+        LocalDateTime deadline = startTime.plusSeconds(durationSecondsOf(paper));
 
         MockExamStartVO vo = new MockExamStartVO();
         vo.setExamId(exam.getId());
         vo.setPaperId(paper.getId());
         vo.setPaperName(paper.getPaperName());
         vo.setExamSubject(paper.getExamSubject());
-        vo.setDurationMinutes(durationOf(paper));
+        vo.setDurationMinutes(durationMinutesOf(paper));
+        vo.setDurationSeconds(durationSecondsOf(paper));
         vo.setTotalScore(paper.getTotalScore());
         vo.setStartTime(format(startTime));
         vo.setDeadlineTime(format(deadline));
@@ -572,8 +603,14 @@ public class MockExamService {
     }
 
     private void ensureOngoing(MockExamRecord exam) {
-        if (STATUS_SUBMITTED.equalsIgnoreCase(exam.getExamStatus())) {
-            throw new BusinessException(409, "本次模考已交卷，不能继续作答");
+        if (!STATUS_ONGOING.equalsIgnoreCase(exam.getExamStatus())) {
+            throw new BusinessException(409, STATUS_SUBMITTING.equalsIgnoreCase(exam.getExamStatus())
+                    ? "本次模考正在评分，不能继续作答" : "本次模考已交卷，不能继续作答");
+        }
+        MockPaper paper = requirePaper(exam.getPaperId());
+        LocalDateTime deadline = exam.getStartTime().plusSeconds(durationSecondsOf(paper));
+        if (!LocalDateTime.now().isBefore(deadline)) {
+            throw new BusinessException(409, "考试时间已结束，答案已锁定，请交卷查看报告");
         }
     }
 
@@ -585,9 +622,14 @@ public class MockExamService {
         return paper;
     }
 
-    private int durationOf(MockPaper paper) {
+    private int durationMinutesOf(MockPaper paper) {
         return paper.getDurationMinutes() == null || paper.getDurationMinutes() <= 0
                 ? 60 : paper.getDurationMinutes();
+    }
+
+    private int durationSecondsOf(MockPaper paper) {
+        Integer seconds = paper.getDurationSeconds();
+        return seconds != null && seconds > 0 ? seconds : durationMinutesOf(paper) * 60;
     }
 
     private List<MockQuestionSnapshot> snapshotsOf(Integer paperId) {

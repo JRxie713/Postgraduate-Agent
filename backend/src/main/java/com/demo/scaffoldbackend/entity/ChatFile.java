@@ -30,5 +30,8 @@ public class ChatFile {
     /** 对象存储 key（OSS 或本机相对路径） */
     private String storageKey;
 
+    /** 整文件 SHA-256；相同内容复用 storageKey，避免重复存储 */
+    private String fileSha256;
+
     private LocalDateTime createTime;
 }

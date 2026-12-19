@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS `mock_paper` (
     `paper_name`       varchar(200) NOT NULL COMMENT '试卷名称',
     `exam_subject`     varchar(50)  DEFAULT NULL COMMENT '考试科目',
     `duration_minutes` int(11)      NOT NULL DEFAULT 60 COMMENT '考试时长（分钟）',
+    `duration_seconds` int(11)      DEFAULT NULL COMMENT '可选考试时长（秒），设置后优先于分钟',
     `total_score`      double       NOT NULL DEFAULT 100 COMMENT '试卷总分',
     `description`      varchar(500) DEFAULT NULL COMMENT '试卷说明',
     `status`           varchar(20)  NOT NULL DEFAULT 'ENABLED' COMMENT '状态：ENABLED/DISABLED',
@@ -29,6 +30,22 @@ CREATE TABLE IF NOT EXISTS `mock_paper` (
     KEY `IDX_mock_paper_subject` (`exam_subject`),
     KEY `IDX_mock_paper_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='模考试卷表';
+
+-- 已存在的数据库补充可选秒级时长；新库由上方 CREATE TABLE 直接包含该列。
+SET @duration_seconds_ddl = (
+    SELECT IF(
+        COUNT(*) = 0,
+        'ALTER TABLE `mock_paper` ADD COLUMN `duration_seconds` INT(11) DEFAULT NULL COMMENT ''可选考试时长（秒），设置后优先于分钟'' AFTER `duration_minutes`',
+        'SELECT 1'
+    )
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'mock_paper'
+      AND COLUMN_NAME = 'duration_seconds'
+);
+PREPARE duration_seconds_stmt FROM @duration_seconds_ddl;
+EXECUTE duration_seconds_stmt;
+DEALLOCATE PREPARE duration_seconds_stmt;
 
 -- ----------------------------------------------------------------------------
 -- 模考题目快照：开考后题目内容固化，避免题库变更影响历史报告
@@ -71,6 +88,7 @@ CREATE TABLE IF NOT EXISTS `mock_subjective_grade` (
     `update_time`  datetime     DEFAULT NULL COMMENT '更新时间',
     PRIMARY KEY (`id`),
     KEY `IDX_mock_grade_exam` (`exam_id`),
+    UNIQUE KEY `UK_mock_grade_exam_question` (`exam_id`, `question_id`),
     KEY `IDX_mock_grade_question` (`question_id`),
     KEY `IDX_mock_grade_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='主观题评分结果表';
@@ -300,6 +318,25 @@ VALUES
  '快速排序通过一趟划分选定基准元素，将小于基准的元素放在左侧、大于基准的放在右侧，再对左右两个子区间递归排序；平均时间复杂度为 O(n log n)，最坏情况为 O(n^2)。',
  '基准,分区,递归,O(n log n)', 20,
  '按基准选择、分区、递归三个要点作答。', NOW(), NOW());
+
+-- 30 秒超时演示卷：2 道客观题，便于快速演示自动交卷。
+INSERT IGNORE INTO `mock_paper`
+(`id`, `paper_name`, `exam_subject`, `duration_minutes`, `duration_seconds`, `total_score`, `description`, `status`, `create_time`, `update_time`)
+VALUES
+(999, '30 秒超时演示卷', '演示', 1, 30, 10,
+ '专用超时演示：开考后 30 秒自动交卷，可先作答并观察倒计时、答案锁定与报告生成。', 'ENABLED', NOW(), NOW());
+
+INSERT IGNORE INTO `mock_question_snapshot`
+(`id`, `paper_id`, `question_no`, `q_type`, `question_text`, `options_json`, `reference_answer`, `keywords`, `score`, `analysis`, `create_time`, `update_time`)
+VALUES
+(9901, 999, 1, 'SINGLE',
+ '演示题：2 + 2 等于多少？',
+ '[{"key":"A","text":"3"},{"key":"B","text":"4"},{"key":"C","text":"5"},{"key":"D","text":"6"}]',
+ 'B', NULL, 5, '选择 B，演示客观题自动评分。', NOW(), NOW()),
+(9902, 999, 2, 'JUDGE',
+ '判断：本演示卷将在开考 30 秒后自动交卷。',
+ '[{"key":"T","text":"正确"},{"key":"F","text":"错误"}]',
+ 'T', NULL, 5, '选择正确，演示倒计时结束后的自动结算。', NOW(), NOW());
 
 -- ============================================================================
 -- 批量扩充试卷：新增 54 套，每套 6 道客观题 + 2 道主观题，总分 100

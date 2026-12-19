@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# Lighthouse 原始报告和本机基线可能包含页面数据，仅保留本地证据
+perf/results/
+perf/baseline-*.json
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

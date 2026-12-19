@@ -27,6 +27,9 @@ public class MockPaper {
     /** 考试时长（分钟） */
     private Integer durationMinutes;
 
+    /** 可选考试时长（秒），设置后优先于分钟 */
+    private Integer durationSeconds;
+
     /** 试卷总分 */
     private Double totalScore;
 

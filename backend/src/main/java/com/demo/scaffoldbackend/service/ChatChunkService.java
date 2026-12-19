@@ -1,5 +1,6 @@
 package com.demo.scaffoldbackend.service;
 
+import com.demo.scaffoldbackend.dto.ChatChunkCheckDTO;
 import com.demo.scaffoldbackend.vo.ChatChunkCheckVO;
 import com.demo.scaffoldbackend.vo.ChatFileVO;
 import org.springframework.web.multipart.MultipartFile;
@@ -9,8 +10,8 @@ import org.springframework.web.multipart.MultipartFile;
  */
 public interface ChatChunkService {
 
-    /** 上传前检查：返回服务端已收到的分片及各自哈希 */
-    ChatChunkCheckVO check(Integer userId, Long sessionId, String fileId, Integer totalChunks);
+    /** 上传前检查：优先判断整文件秒传，否则返回 Redis 中已收到的分片及各自哈希 */
+    ChatChunkCheckVO check(Integer userId, ChatChunkCheckDTO dto);
 
     /**
      * 保存一个分片并校验内容
@@ -23,5 +24,5 @@ public interface ChatChunkService {
 
     /** 按序合并分片，写入附件存储并落库，返回附件元数据 */
     ChatFileVO merge(Integer userId, Long sessionId, String fileId, String fileName,
-                     Integer totalChunks, String contentType);
+                     Integer totalChunks, String contentType, String fileSha256);
 }

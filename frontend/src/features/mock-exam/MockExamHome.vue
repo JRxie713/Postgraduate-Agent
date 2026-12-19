@@ -1,19 +1,25 @@
 <script setup>
-import { ref } from 'vue'
-import PaperList from './components/PaperList.vue'
-import ExamTaking from './components/ExamTaking.vue'
-import ExamReport from './components/ExamReport.vue'
-import ExamHistory from './components/ExamHistory.vue'
+import { defineAsyncComponent, ref } from 'vue'
+import { startMockExam } from './api'
+import BackToTop from '../../components/BackToTop.vue'
+
+const PaperList = defineAsyncComponent(() => import('./components/PaperList.vue'))
+const ExamTaking = defineAsyncComponent(() => import('./components/ExamTaking.vue'))
+const ExamReport = defineAsyncComponent(() => import('./components/ExamReport.vue'))
+const ExamHistory = defineAsyncComponent(() => import('./components/ExamHistory.vue'))
 defineProps({ trackStudy: { type: Boolean, default: true } })
 
 
 const view = ref('list')
 const currentExam = ref(null)
 const reportExamId = ref(null)
+const resuming = ref(false)
+const resumeMessage = ref('')
 
 function handleStart(exam) {
   currentExam.value = exam
   reportExamId.value = null
+  resumeMessage.value = ''
   view.value = 'taking'
 }
 
@@ -23,14 +29,32 @@ function handleSubmitted(examId) {
   view.value = 'report'
 }
 
+async function resumeExam(paperId) {
+  if (resuming.value || !paperId) return
+  resuming.value = true
+  resumeMessage.value = ''
+  try {
+    const res = await startMockExam(paperId)
+    if (res.code === 200) {
+      handleStart(res.data)
+    } else {
+      resumeMessage.value = res.message || '继续考试失败，请重试'
+    }
+  } finally {
+    resuming.value = false
+  }
+}
+
 function openReport(examId) {
   reportExamId.value = examId
+  resumeMessage.value = ''
   view.value = 'report'
 }
 
 function backToList() {
   currentExam.value = null
   reportExamId.value = null
+  resumeMessage.value = ''
   view.value = 'list'
 }
 </script>
@@ -57,6 +81,7 @@ function backToList() {
       </nav>
     </header>
 
+    <p v-if="view === 'history' && resumeMessage" class="message">{{ resumeMessage }}</p>
     <PaperList v-if="view === 'list'" @start="handleStart" />
     <ExamTaking
       v-else-if="view === 'taking' && currentExam"
@@ -74,7 +99,9 @@ function backToList() {
     <ExamHistory
       v-else-if="view === 'history'"
       @open="openReport"
+      @resume="resumeExam"
     />
+    <BackToTop />
   </div>
 </template>
 
@@ -107,6 +134,16 @@ h1 {
   margin: 6px 0 0;
   font-size: 13px;
   color: var(--color-text-muted);
+}
+.message {
+  max-width: 1100px;
+  margin: 0 auto 14px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #fff7e8;
+  border: 1px solid #f5d9a8;
+  font-size: 13px;
+  color: #8a5a00;
 }
 .tabs {
   display: flex;

@@ -20,7 +20,12 @@ export const searchAll = (keyword, { docType = '', page = 1, size = 10 } = {}) =
 export const searchSuggest = (keyword, limit = 8) =>
   request(`/search/suggest?keyword=${encodeURIComponent(keyword || '')}&limit=${limit}`)
 
-export const searchSemantic = (keyword, size = 10) =>
-  request(`/search/semantic?keyword=${encodeURIComponent(keyword || '')}&size=${size}`)
+export const searchSemantic = (keyword, { page = 1, size = 10 } = {}) => {
+  const qs = new URLSearchParams()
+  qs.set('keyword', keyword || '')
+  qs.set('page', page)
+  qs.set('size', size)
+  return request(`/search/semantic?${qs.toString()}`)
+}
 
 export const searchTypes = () => request('/search/types')

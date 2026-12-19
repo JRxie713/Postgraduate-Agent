@@ -33,7 +33,7 @@ export const chat = reactive({
   totalUnread: 0,
   uploading: false,
   uploadPercent: 0,
-  uploadStage: ''   // checking / uploading / merging
+  uploadStage: ''   // checking / uploading / merging / instant
 })
 
 let client = null
@@ -255,14 +255,14 @@ export function sendText(text) {
 }
 
 /**
- * 发送附件：分片上传 + 断点续传 + 坏片重传
+ * 发送附件：整文件秒传 + Redis 断点续传 + 坏片重传
  *
  * 流程与服务端约定一致：
  *   1. check  问服务端已收到哪些分片（同一个文件刷新页面后 fileId 不变，所以能续传）
  *   2. upload 只传缺的分片，3 片并发；某片返回 409（服务端判定损坏）就从 0 重传该片
  *   3. merge  合并落库拿到 fileId，再用 WebSocket 发出 IMAGE / FILE 消息
  */
-export async function sendFile(file) {
+export async function sendFile(file, { simulateBadChunk = false, simulateOutOfOrder = false } = {}) {
   const sessionId = chat.currentSessionId
   if (!sessionId || !file) return false
   if (!client || !chat.connected) {
@@ -288,47 +288,70 @@ export async function sendFile(file) {
   chat.uploadPercent = 0
   chat.uploadStage = 'checking'
   try {
-    const fileId = await buildFileId(file)
+    const fileSha256 = await sha256Hex(await file.arrayBuffer())
+    const fileId = await buildFileId(file, fileSha256)
     const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE))
-    const chunks = Array.from({ length: totalChunks }, (_, i) => {
-      const start = i * CHUNK_SIZE
-      return {
-        index: i + 1,
-        start,
-        size: Math.min(CHUNK_SIZE, file.size - start),
-        done: false,
-        progress: 0
-      }
-    })
 
-    // 1. 检查服务端已有的分片，命中的直接跳过
+    // 1. 先查整文件哈希；未秒传时，同一个响应还会带回 Redis 中已收到的分片。
     const check = await api.checkChatChunks({
       sessionId,
       fileId,
       fileName: file.name,
-      totalChunks
+      totalChunks,
+      fileSha256,
+      fileSize: file.size,
+      contentType: file.type || ''
     })
     if (check.code !== 200) {
-      throw new Error(check.message || '检查分片失败')
+      throw new Error(check.message || '检查文件失败')
     }
-    const uploaded = new Set((check.data && check.data.uploadedChunks) || [])
-    chunks.forEach((c) => {
-      if (uploaded.has(c.index)) {
-        c.done = true
-        c.progress = c.size
+
+    let attachment = null
+    if (check.data && check.data.instant) {
+      if (!check.data.file) {
+        throw new Error('秒传响应缺少附件信息')
       }
-    })
-    refreshUploadPercent(chunks)
+      attachment = check.data.file
+      chat.uploadStage = 'instant'
+      chat.uploadPercent = 100
+    } else {
+      const chunks = Array.from({ length: totalChunks }, (_, i) => {
+        const start = i * CHUNK_SIZE
+        return {
+          index: i + 1,
+          start,
+          size: Math.min(CHUNK_SIZE, file.size - start),
+          done: false,
+          progress: 0
+        }
+      })
+      const uploaded = new Set((check.data && check.data.uploadedChunks) || [])
+      chunks.forEach((c) => {
+        if (uploaded.has(c.index)) {
+          c.done = true
+          c.progress = c.size
+        }
+      })
+      refreshUploadPercent(chunks)
 
-    // 2. 只补传缺的分片
-    chat.uploadStage = 'uploading'
-    await uploadChunks(sessionId, fileId, file, chunks.filter((c) => !c.done), chunks)
+      // 2. 只补传缺的分片；存在已上传分片时明确展示断点续传状态。
+      chat.uploadStage = uploaded.size > 0 ? 'resuming' : 'uploading'
+      const demoChunkIndex = import.meta.env.DEV && simulateBadChunk ? Math.min(2, totalChunks) : 0
+      const demoOutOfOrder = import.meta.env.DEV && simulateOutOfOrder && uploaded.size === 0 && totalChunks >= 3
+      await uploadChunks(sessionId, fileId, file, chunks.filter((c) => !c.done), chunks,
+        demoChunkIndex, demoOutOfOrder)
 
-    // 3. 合并（合并时发现坏片会删掉，这里自动补传后重试）
-    chat.uploadStage = 'merging'
-    const merged = await mergeWithRepair(sessionId, fileId, file, totalChunks, chunks)
-    if (merged.code !== 200 || !merged.data) {
-      throw new Error(merged.message || '合并分片失败')
+      // 3. 合并（合并时发现坏片会删掉，这里自动补传后重试）。
+      if (demoOutOfOrder) {
+        chat.uploadStage = 'reordering'
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+      }
+      chat.uploadStage = 'merging'
+      const merged = await mergeWithRepair(sessionId, fileId, file, totalChunks, chunks, fileSha256)
+      if (merged.code !== 200 || !merged.data) {
+        throw new Error(merged.message || '合并分片失败')
+      }
+      attachment = merged.data
     }
 
     client.publish({
@@ -338,7 +361,7 @@ export async function sendFile(file) {
         sessionId,
         clientMsgId: uuid(),
         msgType: isImage ? 'IMAGE' : 'FILE',
-        fileId: merged.data.id
+        fileId: attachment.id
       })
     })
     chat.uploadPercent = 100
@@ -355,8 +378,9 @@ export async function sendFile(file) {
 
 // ============================== 分片上传实现 ==============================
 
-/** 同一个文件每次刷新页面都得到同一个 fileId，服务端才能认出「这是上次没传完的那个」 */
-async function buildFileId(file) {
+/** 优先以内容哈希作为断点标识；不支持 Web Crypto 时退回文件元数据标识。 */
+async function buildFileId(file, fileSha256) {
+  if (fileSha256) return fileSha256
   const seed = new TextEncoder().encode(`${file.name}|${file.size}|${file.lastModified}`)
   const hex = await sha256Hex(seed)
   return hex ? hex.slice(0, 40) : `f${file.size.toString(36)}${file.lastModified.toString(36)}`
@@ -383,15 +407,26 @@ function refreshUploadPercent(chunks) {
 }
 
 /** 3 个 worker 从队列里取分片并发上传 */
-async function uploadChunks(sessionId, fileId, file, pending, chunks) {
+async function uploadChunks(sessionId, fileId, file, pending, chunks, demoChunkIndex = 0, demoOutOfOrder = false) {
   const queue = [...pending]
+  if (demoOutOfOrder) {
+    const orderedDemo = [2, 3, 1].map((index) => queue.find((item) => item.index === index))
+    if (orderedDemo.every(Boolean)) {
+      chat.uploadStage = 'out-of-order'
+      // 仅开发环境演示：逐片确保后端按 2、3、1 收到，合并仍由服务端按序号执行。
+      for (const item of orderedDemo) {
+        await uploadOneChunk(sessionId, fileId, file, item, chunks, demoChunkIndex)
+        queue.splice(queue.indexOf(item), 1)
+      }
+    }
+  }
   const workers = []
   const count = Math.min(UPLOAD_CONCURRENCY, queue.length)
   for (let i = 0; i < count; i += 1) {
     workers.push(
       (async () => {
         while (queue.length) {
-          await uploadOneChunk(sessionId, fileId, file, queue.shift(), chunks)
+          await uploadOneChunk(sessionId, fileId, file, queue.shift(), chunks, demoChunkIndex)
         }
       })()
     )
@@ -399,18 +434,28 @@ async function uploadChunks(sessionId, fileId, file, pending, chunks) {
   await Promise.all(workers)
 }
 
-async function uploadOneChunk(sessionId, fileId, file, chunk, chunks) {
+async function uploadOneChunk(sessionId, fileId, file, chunk, chunks, demoChunkIndex) {
   const blob = file.slice(chunk.start, chunk.start + chunk.size)
   const chunkSha256 = await sha256Hex(await blob.arrayBuffer())
+  const simulateBadChunk = chunk.index === demoChunkIndex
   chunk.progress = 0
   refreshUploadPercent(chunks)
 
   for (let attempt = 0; attempt < MAX_CHUNK_ATTEMPTS; attempt += 1) {
+    let requestBlob = blob
+    if (simulateBadChunk && attempt === 0) {
+      if (!chunkSha256) throw new Error('坏片演示需要浏览器支持 Web Crypto')
+      // 仅开发环境演示：篡改实际字节但保留原哈希，让后端识别坏片；重试仍发送原始分片。
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      bytes[0] = (bytes[0] + 1) % 256
+      requestBlob = new Blob([bytes], { type: blob.type })
+      chat.uploadStage = 'corrupting'
+    }
     const result = await api.uploadChatChunk({
       sessionId,
       fileId,
       chunkIndex: chunk.index,
-      chunk: blob,
+      chunk: requestBlob,
       chunkSha256,
       onProgress: (loaded) => {
         chunk.progress = Math.min(loaded, chunk.size)
@@ -421,6 +466,10 @@ async function uploadOneChunk(sessionId, fileId, file, chunk, chunks) {
       chunk.done = true
       chunk.progress = chunk.size
       refreshUploadPercent(chunks)
+      if (simulateBadChunk && attempt > 0) {
+        chat.uploadStage = 'retry-success'
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+      }
       return
     }
     // 409 = 服务端发现坏片并已删除，从 0 重传这一片；其他错误直接失败
@@ -428,12 +477,16 @@ async function uploadOneChunk(sessionId, fileId, file, chunk, chunks) {
     if (result.code !== 409) {
       throw new Error(`第 ${chunk.index} 片上传失败：${result.message}`)
     }
+    if (simulateBadChunk && attempt === 0) {
+      chat.uploadStage = 'retrying'
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+    }
   }
   throw new Error(`第 ${chunk.index} 片连续 ${MAX_CHUNK_ATTEMPTS} 次校验失败，请重试`)
 }
 
 /** 合并；若合并阶段发现坏片（服务端已删除），重新 check 后只补传缺的片 */
-async function mergeWithRepair(sessionId, fileId, file, totalChunks, chunks) {
+async function mergeWithRepair(sessionId, fileId, file, totalChunks, chunks, fileSha256) {
   let failure = ''
   for (let round = 0; round < 3; round += 1) {
     const result = await api.mergeChatChunks({
@@ -441,7 +494,8 @@ async function mergeWithRepair(sessionId, fileId, file, totalChunks, chunks) {
       fileId,
       fileName: file.name,
       totalChunks,
-      contentType: file.type || ''
+      contentType: file.type || '',
+      fileSha256
     })
     if (result.code === 200) {
       return result
@@ -452,10 +506,17 @@ async function mergeWithRepair(sessionId, fileId, file, totalChunks, chunks) {
       sessionId,
       fileId,
       fileName: file.name,
-      totalChunks
+      totalChunks,
+      fileSha256,
+      fileSize: file.size,
+      contentType: file.type || ''
     })
     if (check.code !== 200) {
       throw new Error(failure)
+    }
+    // 补传期间另一个请求可能已完成相同内容，直接采用秒传结果。
+    if (check.data && check.data.instant && check.data.file) {
+      return { code: 200, data: check.data.file }
     }
     const uploaded = new Set((check.data && check.data.uploadedChunks) || [])
     const missing = chunks.filter((c) => !uploaded.has(c.index))

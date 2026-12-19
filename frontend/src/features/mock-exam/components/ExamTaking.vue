@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 import { saveMockAnswer, submitMockExam, uploadSubjective } from '../api'
+import { useProtectedImages } from '../protected-images'
 import SubmitConfirmDialog from './SubmitConfirmDialog.vue'
 import StudyTimer from '../../learning/StudyTimer.vue'
 
@@ -10,23 +11,30 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['submitted', 'exit'])
+const { previews: serverPreviews, load: loadServerImage } = useProtectedImages()
 
 const questions = ref((props.exam.questions || []).map((item) => ({ ...item })))
 const answers = ref({})
 const activeIndex = ref(0)
 const message = ref('')
+const dirty = ref({})
 const saving = ref({})
+const saveErrors = ref({})
 const uploading = ref({})
 const filePreviews = ref({})
 const showConfirm = ref(false)
 const submitting = ref(false)
+const exiting = ref(false)
 const studyStopped = ref(false)
 const now = ref(Date.now())
 
 const deadline = Number(props.exam.deadlineEpochMillis || 0)
 const textTimers = {}
+const saveQueues = new Map()
+const keepaliveAnswers = new Map()
 let timerId = null
 let autoSubmitted = false
+let submissionCompleted = false
 
 for (const question of questions.value) {
   if (question.userAnswer) {
@@ -49,6 +57,10 @@ const remainingText = computed(() => {
     : `${pad2(minutes)}:${pad2(seconds)}`
 })
 
+const controlsLocked = computed(() =>
+  submitting.value || exiting.value || Object.values(uploading.value).some(Boolean)
+)
+
 const answeredCount = computed(() =>
   questions.value.filter((question) => isAnswered(question.id)).length
 )
@@ -61,6 +73,11 @@ const progressPercent = computed(() =>
 
 function pad2(value) {
   return String(value).padStart(2, '0')
+}
+
+function durationText(exam) {
+  const seconds = Number(exam.durationSeconds || 0)
+  return seconds > 0 && seconds < 60 ? `${seconds} 秒` : `${exam.durationMinutes} 分钟`
 }
 
 function typeText(type) {
@@ -93,6 +110,8 @@ function isAnswered(id) {
 function saveState(question) {
   if (saving.value[question.id]) return '保存中…'
   if (uploading.value[question.id]) return '识别中…'
+  if (saveErrors.value[question.id]) return '保存失败'
+  if (dirty.value[question.id]) return '待保存'
   return isAnswered(question.id) ? '已保存' : '未作答'
 }
 
@@ -104,7 +123,14 @@ function isSelected(question, key) {
   return value === key
 }
 
+function markDirty(question) {
+  dirty.value[question.id] = true
+  saveErrors.value[question.id] = ''
+  keepaliveAnswers.delete(question.id)
+}
+
 async function chooseOption(question, key) {
+  if (controlsLocked.value) return
   if (question.qType === 'MULTIPLE') {
     const selected = new Set((answers.value[question.id] || '').split(',').filter(Boolean))
     if (selected.has(key)) {
@@ -120,26 +146,82 @@ async function chooseOption(question, key) {
 }
 
 function onTextInput(question, event) {
+  if (controlsLocked.value) return
   answers.value[question.id] = event.target.value
+  markDirty(question)
   if (textTimers[question.id]) {
     clearTimeout(textTimers[question.id])
   }
-  textTimers[question.id] = setTimeout(() => persist(question), 800)
+  textTimers[question.id] = setTimeout(() => {
+    delete textTimers[question.id]
+    persist(question)
+  }, 800)
 }
 
-async function persist(question) {
-  saving.value[question.id] = true
+async function saveCurrentAnswer(question) {
+  const id = question.id
+  if (!dirty.value[id]) return true
+  const snapshot = answers.value[id] || ''
+  saving.value[id] = true
+  saveErrors.value[id] = ''
   try {
-    const res = await saveMockAnswer(props.exam.examId, question.id, answers.value[question.id] || '')
+    const res = await saveMockAnswer(props.exam.examId, id, snapshot)
     if (res.code !== 200) {
-      message.value = res.message || '自动保存失败'
+      if ((answers.value[id] || '') === snapshot) {
+        saveErrors.value[id] = res.message || '自动保存失败'
+        if (!controlsLocked.value) {
+          message.value = saveErrors.value[id]
+        }
+      }
+      return false
     }
+    dirty.value[id] = (answers.value[id] || '') !== snapshot
+    return true
+  } catch {
+    if ((answers.value[id] || '') === snapshot) {
+      saveErrors.value[id] = '自动保存失败，请稍后重试'
+      if (!controlsLocked.value) {
+        message.value = saveErrors.value[id]
+      }
+    }
+    return false
   } finally {
-    saving.value[question.id] = false
+    saving.value[id] = false
   }
 }
 
+function persist(question) {
+  const id = question.id
+  markDirty(question)
+  const previous = saveQueues.get(id) || Promise.resolve(true)
+  const task = previous.then(() => saveCurrentAnswer(question))
+  saveQueues.set(id, task)
+  return task.finally(() => {
+    if (saveQueues.get(id) === task) {
+      saveQueues.delete(id)
+    }
+  })
+}
+
+function clearTextTimers() {
+  for (const key of Object.keys(textTimers)) {
+    clearTimeout(textTimers[key])
+    delete textTimers[key]
+  }
+}
+
+async function flushAnswers() {
+  clearTextTimers()
+  const pending = questions.value.map((question) => {
+    if (dirty.value[question.id]) return persist(question)
+    return saveQueues.get(question.id)
+  }).filter(Boolean)
+  const results = await Promise.all(pending)
+  return results.every(Boolean) && questions.value.every((question) => !dirty.value[question.id])
+}
+
 async function onFileChange(question, event) {
+  if (controlsLocked.value) return
   const file = event.target.files && event.target.files[0]
   if (!file) return
   if (!file.type.startsWith('image/')) {
@@ -190,16 +272,33 @@ function scrollToQuestion(index) {
 }
 
 function requestSubmit() {
+  if (controlsLocked.value) return
   showConfirm.value = true
 }
 
-async function doSubmit() {
-  if (submitting.value) return
+async function doSubmit(auto = false) {
+  if (submitting.value || exiting.value) return
   submitting.value = true
   studyStopped.value = true
+  if (auto) {
+    showConfirm.value = false
+    message.value = '考试时间已到，正在保存并自动交卷…'
+  }
+  const saved = await flushAnswers()
+  if (!auto && !saved) {
+    message.value = '部分答案保存失败，本次未交卷；请继续作答或重试交卷'
+    showConfirm.value = false
+    studyStopped.value = false
+    submitting.value = false
+    return
+  }
+  if (auto && !saved) {
+    message.value = '考试时间已到，部分答案未保存，将按后端已保存答案交卷…'
+  }
   try {
     const res = await submitMockExam(props.exam.examId)
     if (res.code === 200) {
+      submissionCompleted = true
       showConfirm.value = false
       emit('submitted', props.exam.examId)
     } else {
@@ -212,24 +311,58 @@ async function doSubmit() {
   }
 }
 
+async function exitExam() {
+  if (controlsLocked.value) return
+  exiting.value = true
+  message.value = '正在保存答案…'
+  await flushAnswers()
+  emit('exit')
+}
+
+function keepaliveDirtyAnswers() {
+  clearTextTimers()
+  if (submissionCompleted) return
+  for (const question of questions.value) {
+    const id = question.id
+    if (!dirty.value[id]) continue
+    const snapshot = answers.value[id] || ''
+    if (keepaliveAnswers.get(id) === snapshot) continue
+    keepaliveAnswers.set(id, snapshot)
+    saveMockAnswer(props.exam.examId, id, snapshot, true).then((res) => {
+      if (res.code === 200 && (answers.value[id] || '') === snapshot) {
+        dirty.value[id] = false
+        saveErrors.value[id] = ''
+      }
+    }).catch(() => {})
+  }
+}
+
 onMounted(() => {
+  for (const question of questions.value) {
+    if (question.imageUrl) {
+      loadServerImage(question.id, question.imageUrl)
+    }
+  }
+  window.addEventListener('pagehide', keepaliveDirtyAnswers)
   timerId = setInterval(() => {
     now.value = Date.now()
-    if (remainingSeconds.value <= 0 && !autoSubmitted) {
+    if (remainingSeconds.value <= 0 && !autoSubmitted && !controlsLocked.value) {
       autoSubmitted = true
-      message.value = '考试时间已到，正在自动交卷…'
-      doSubmit()
+      doSubmit(true)
     }
   }, 1000)
 })
 
+onBeforeUnmount(() => {
+  keepaliveDirtyAnswers()
+})
+
 onUnmounted(() => {
+  window.removeEventListener('pagehide', keepaliveDirtyAnswers)
   if (timerId) {
     clearInterval(timerId)
   }
-  for (const key of Object.keys(textTimers)) {
-    clearTimeout(textTimers[key])
-  }
+  clearTextTimers()
   for (const url of Object.values(filePreviews.value)) {
     URL.revokeObjectURL(url)
   }
@@ -250,7 +383,7 @@ onUnmounted(() => {
     <div class="exam-bar">
       <div>
         <h2>{{ exam.paperName }}</h2>
-        <p>{{ exam.examSubject || '综合' }} · {{ exam.durationMinutes }} 分钟 · 满分 {{ exam.totalScore }} 分</p>
+        <p>{{ exam.examSubject || '综合' }} · {{ durationText(exam) }} · 满分 {{ exam.totalScore }} 分</p>
       </div>
       <div :class="['countdown', { danger: remainingSeconds <= 300 }]">
         <span class="label">剩余时间</span>
@@ -283,6 +416,7 @@ onUnmounted(() => {
               :key="option.key"
               :class="['option', { selected: isSelected(question, option.key) }]"
               type="button"
+              :disabled="controlsLocked"
               @click.stop="chooseOption(question, option.key)"
             >
               <span class="opt-key">{{ option.key }}</span>
@@ -295,20 +429,26 @@ onUnmounted(() => {
               :value="answers[question.id] || ''"
               rows="5"
               placeholder="请输入作答，系统会自动保存；也可以上传作答图片，由后端 OCR 后参与评分。"
+              :disabled="controlsLocked"
               @input="onTextInput(question, $event)"
             ></textarea>
             <div class="upload-row">
               <label class="upload">
-                <input type="file" accept="image/*" @change="onFileChange(question, $event)" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  :disabled="controlsLocked"
+                  @change="onFileChange(question, $event)"
+                />
                 <span>{{ uploading[question.id] ? '上传识别中…' : '上传作答图片' }}</span>
               </label>
               <span v-if="question.imageUrl || filePreviews[question.id]" class="uploaded">已上传图片</span>
               <span v-if="question.ocrApplied" class="ocr-tip">已识别图片文字，可继续编辑</span>
             </div>
             <img
-              v-if="filePreviews[question.id]"
+              v-if="filePreviews[question.id] || serverPreviews[question.id]"
               class="preview"
-              :src="filePreviews[question.id]"
+              :src="filePreviews[question.id] || serverPreviews[question.id]"
               alt="作答图片预览"
             />
           </div>
@@ -335,8 +475,12 @@ onUnmounted(() => {
           <span><i class="dot answered"></i>已答</span>
           <span><i class="dot"></i>未答</span>
         </div>
-        <button class="submit" type="button" @click="requestSubmit">交卷</button>
-        <button class="ghost" type="button" @click="$emit('exit')">退出（保留记录）</button>
+        <button class="submit" type="button" :disabled="controlsLocked" @click="requestSubmit">
+          {{ submitting ? '交卷中…' : '交卷' }}
+        </button>
+        <button class="ghost" type="button" :disabled="controlsLocked" @click="exitExam">
+          {{ exiting ? '正在保存并退出…' : '退出（保留记录）' }}
+        </button>
       </aside>
     </div>
 
