@@ -12,12 +12,22 @@ const emit = defineEmits(['send-text', 'send-file', 'typing'])
 const text = ref('')
 const imageInput = ref(null)
 const fileInput = ref(null)
+const devDemo = import.meta.env.DEV
+const simulateBadChunk = ref(false)
+const simulateOutOfOrder = ref(false)
 
 const uploadText = computed(() => {
   const label = {
-    checking: '校验分片',
+    checking: '计算哈希并检查秒传',
     uploading: '上传中',
-    merging: '合并分片'
+    resuming: '断点续传',
+    corrupting: '已模拟分片损坏，等待后端校验',
+    retrying: '坏片校验失败，正在重传',
+    'retry-success': '坏片重传成功',
+    'out-of-order': '乱序上传：2 → 3 → 1',
+    reordering: '后端按序号重组：1 → 2 → 3',
+    merging: '合并分片',
+    instant: '秒传成功'
   }[props.stage] || '正在上传'
   return `${label} ${props.progress}%`
 })
@@ -49,7 +59,12 @@ function pickImage(event) {
 
 function pickFile(event) {
   const file = event.target.files && event.target.files[0]
-  if (file) emit('send-file', file)
+  if (file) {
+    emit('send-file', file, {
+      simulateBadChunk: simulateBadChunk.value,
+      simulateOutOfOrder: simulateOutOfOrder.value
+    })
+  }
   event.target.value = ''
 }
 </script>
@@ -59,6 +74,14 @@ function pickFile(event) {
     <div class="tools">
       <button type="button" class="tool" title="发送图片" :disabled="uploading" @click="imageInput.click()">图片</button>
       <button type="button" class="tool" title="发送文件" :disabled="uploading" @click="fileInput.click()">文件</button>
+      <label v-if="devDemo" class="demo-toggle" title="仅开发环境：故意损坏一个分片，展示后端校验与前端重传">
+        <input v-model="simulateBadChunk" type="checkbox" :disabled="uploading" @change="simulateOutOfOrder = false" />
+        模拟坏片重传
+      </label>
+      <label v-if="devDemo" class="demo-toggle" title="仅开发环境：按2、3、1上传，验证后端按分片序号合并">
+        <input v-model="simulateOutOfOrder" type="checkbox" :disabled="uploading" @change="simulateBadChunk = false" />
+        模拟乱序重组
+      </label>
       <span v-if="uploading" class="uploading">
         <i class="upload-bar"><b :style="{ width: progress + '%' }"></b></i>
         {{ uploadText }}
@@ -92,6 +115,7 @@ function pickFile(event) {
 .tools {
   grid-column: 1 / 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -113,6 +137,18 @@ function pickFile(event) {
   background: #fbfcff;
   color: #c4ccda;
   cursor: not-allowed;
+}
+.demo-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #8a94a6;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.demo-toggle input {
+  margin: 0;
 }
 .uploading {
   display: inline-flex;

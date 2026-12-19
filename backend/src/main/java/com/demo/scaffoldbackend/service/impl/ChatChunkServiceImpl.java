@@ -1,7 +1,9 @@
 package com.demo.scaffoldbackend.service.impl;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.demo.scaffoldbackend.common.exception.BusinessException;
 import com.demo.scaffoldbackend.config.ChatProperties;
+import com.demo.scaffoldbackend.dto.ChatChunkCheckDTO;
 import com.demo.scaffoldbackend.entity.ChatFile;
 import com.demo.scaffoldbackend.mapper.ChatFileMapper;
 import com.demo.scaffoldbackend.service.ChatChunkService;
@@ -12,6 +14,7 @@ import com.demo.scaffoldbackend.vo.ChatFileVO;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,12 +31,14 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -41,7 +46,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * 聊天附件分片上传：分片先落本地临时目录，合并后统一写入 chat.storage（本机磁盘或 OSS）
+ * 聊天附件分片上传：分片落本地临时目录，断点清单写 Redis，合并后统一写入 chat.storage（本机磁盘或 OSS）
  *
  * <p>磁盘上的样子（chat.upload.chunk-dir = ./data/chat-chunks）：</p>
  * <pre>
@@ -66,6 +71,12 @@ public class ChatChunkServiceImpl implements ChatChunkService {
     private static final String PART_SUFFIX = ".part";
     private static final String HASH_SUFFIX = ".sha256";
     private static final String MERGED_FILE = "merged.tmp";
+    private static final String BREAKPOINT_KEY_PREFIX = "chat:upload:breakpoint:";
+    private static final String FILE_HASH_KEY_PREFIX = "chat:file:sha256:";
+    private static final String CHUNK_FIELD_PREFIX = "chunk:";
+    private static final String FIELD_FILE_SHA256 = "fileSha256";
+    private static final String FIELD_TOTAL_CHUNKS = "totalChunks";
+    private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-fA-F]{64}$");
 
     /** 合并锁池：固定 64 把按 fileId 散列，避免 map + remove 的竞态 */
     private static final int MERGE_LOCK_COUNT = 64;
@@ -76,57 +87,56 @@ public class ChatChunkServiceImpl implements ChatChunkService {
     private final ChatService chatService;
     private final FileStorage storage;
     private final ChatProperties properties;
+    private final StringRedisTemplate redis;
     private final com.demo.scaffoldbackend.security.FileSecurityValidator fileSecurityValidator;
 
     // ==================== 对外三个方法 ====================
 
     @Override
-    public ChatChunkCheckVO check(Integer userId, Long sessionId, String fileId, Integer totalChunks) {
+    @Transactional
+    public ChatChunkCheckVO check(Integer userId, ChatChunkCheckDTO dto) {
+        Long sessionId = dto.getSessionId();
         requireMember(sessionId, userId);
-        String id = checkFileId(fileId);
+        String id = checkFileId(dto.getFileId());
+        Integer totalChunks = dto.getTotalChunks();
         checkTotalChunks(totalChunks);
+        String fileSha256 = normalizeFileSha256(dto.getFileSha256());
 
         Path dir = chunkDir(sessionId, userId, id);
-        List<Integer> uploaded = new ArrayList<>();
-        Map<Integer, String> hashes = new LinkedHashMap<>();
-
-        if (Files.isDirectory(dir)) {
-            try (Stream<Path> files = Files.list(dir)) {
-                files.forEach(p -> {
-                    String name = p.getFileName().toString();
-                    if (!name.endsWith(PART_SUFFIX)) {
-                        return;
-                    }
-                    int index;
-                    try {
-                        index = Integer.parseInt(name.substring(0, name.length() - PART_SUFFIX.length()));
-                    } catch (NumberFormatException ignore) {
-                        return;
-                    }
-                    uploaded.add(index);
-                    Path hashFile = dir.resolve(hashName(index));
-                    if (Files.exists(hashFile)) {
-                        try {
-                            hashes.put(index, Files.readString(hashFile, StandardCharsets.UTF_8).trim());
-                        } catch (IOException e) {
-                            // 哈希读不出来就当这片不可信，前端会重传
-                            log.warn("读取聊天分片哈希失败：{}", hashFile);
-                        }
-                    }
-                });
-            } catch (IOException e) {
-                throw new BusinessException(500, "读取分片目录失败");
-            }
-        }
-
-        Collections.sort(uploaded);
-        log.info("聊天分片检查：fileId={}, 已收到 {}/{} 片", id, uploaded.size(), totalChunks);
-
+        String breakpointKey = breakpointKey(sessionId, userId, id);
         ChatChunkCheckVO vo = new ChatChunkCheckVO();
         vo.setFileId(id);
         vo.setTotalChunks(totalChunks);
+        vo.setUploadedChunks(Collections.emptyList());
+        vo.setChunkHashes(Collections.emptyMap());
+
+        // 整文件哈希命中时只新增当前会话的附件记录，物理对象与分片都无需再传。
+        if (fileSha256 != null) {
+            ChatFileVO existing = reuseCompletedFile(userId, sessionId, fileSha256,
+                    dto.getFileName(), dto.getFileSize(), dto.getContentType());
+            if (existing != null) {
+                deleteDirectory(dir);
+                redis.delete(breakpointKey);
+                vo.setInstant(true);
+                vo.setFile(existing);
+                return vo;
+            }
+        }
+
+        Map<Object, Object> state = redis.opsForHash().entries(breakpointKey);
+        if (isDifferentUpload(state, totalChunks, fileSha256)) {
+            deleteDirectory(dir);
+            redis.delete(breakpointKey);
+            state = Collections.emptyMap();
+        }
+
+        Map<Integer, String> hashes = loadChunkHashes(state, dir, totalChunks);
+        persistBreakpoint(breakpointKey, dto, fileSha256, hashes);
+        List<Integer> uploaded = new ArrayList<>(hashes.keySet());
+        Collections.sort(uploaded);
         vo.setUploadedChunks(uploaded);
         vo.setChunkHashes(hashes);
+        log.info("聊天分片检查：fileId={}, 已收到 {}/{} 片", id, uploaded.size(), totalChunks);
         return vo;
     }
 
@@ -146,6 +156,7 @@ public class ChatChunkServiceImpl implements ChatChunkService {
         }
 
         Path dir = chunkDir(sessionId, userId, id);
+        String breakpointKey = breakpointKey(sessionId, userId, id);
         try {
             Files.createDirectories(dir);
 
@@ -160,13 +171,16 @@ public class ChatChunkServiceImpl implements ChatChunkService {
                     && !actual.equalsIgnoreCase(chunkSha256.trim())) {
                 // 坏片必须删掉，否则合并时会被拼进成品，产生「看起来正常、实际已损坏」的文件
                 Files.deleteIfExists(part);
+                Files.deleteIfExists(dir.resolve(hashName(chunkIndex)));
+                removeBreakpointChunk(breakpointKey, chunkIndex);
                 log.warn("聊天分片校验失败：fileId={}, 第 {} 片，前端 {} / 实际 {}",
                         id, chunkIndex, chunkSha256, actual);
                 return false;
             }
 
-            // 记下真实哈希，合并前再校验一次（挡「落盘后放坏/被改」的情况）
+            // 本地保留分片内容，Redis 保存可过期、可跨进程读取的断点清单。
             Files.writeString(dir.resolve(hashName(chunkIndex)), actual, StandardCharsets.UTF_8);
+            saveBreakpointChunk(breakpointKey, chunkIndex, actual);
             log.info("收到聊天分片：fileId={}, 第 {} 片, {} 字节", id, chunkIndex, chunk.getSize());
             return true;
         } catch (IOException e) {
@@ -177,14 +191,16 @@ public class ChatChunkServiceImpl implements ChatChunkService {
     @Override
     @Transactional
     public ChatFileVO merge(Integer userId, Long sessionId, String fileId, String fileName,
-                            Integer totalChunks, String contentType) {
+                            Integer totalChunks, String contentType, String fileSha256) {
         requireMember(sessionId, userId);
         String id = checkFileId(fileId);
         checkTotalChunks(totalChunks);
+        String fileHash = normalizeFileSha256(fileSha256);
 
         Object lock = mergeLocks[Math.floorMod(id.hashCode(), MERGE_LOCK_COUNT)];
         synchronized (lock) {
             Path dir = chunkDir(sessionId, userId, id);
+            String breakpointKey = breakpointKey(sessionId, userId, id);
             String mergedName = safeFileName(fileName);
             String type = safeContentType(contentType);
             long limit = type.startsWith("image/")
@@ -224,6 +240,7 @@ public class ChatChunkServiceImpl implements ChatChunkService {
                 for (Integer i : corrupt) {
                     deleteQuietly(dir.resolve(partName(i)));
                     deleteQuietly(dir.resolve(hashName(i)));
+                    removeBreakpointChunk(breakpointKey, i);
                 }
                 throw new BusinessException(409, "分片校验失败，需重传第 " + corrupt + " 片");
             }
@@ -263,6 +280,29 @@ public class ChatChunkServiceImpl implements ChatChunkService {
                 throw new BusinessException(500, "合并分片失败，请重试");
             }
 
+            // 整文件哈希同时用于防篡改和秒传登记，不能只信前端声明。
+            if (fileHash != null) {
+                String actualFileHash;
+                try {
+                    actualFileHash = sha256(merged);
+                } catch (IOException e) {
+                    throw new BusinessException(500, "计算文件哈希失败，请重试");
+                }
+                if (!fileHash.equals(actualFileHash)) {
+                    deleteDirectory(dir);
+                    redis.delete(breakpointKey);
+                    throw new BusinessException(409, "文件哈希校验失败，请重新上传");
+                }
+                ChatFileVO existing = reuseCompletedFile(userId, sessionId, fileHash,
+                        mergedName, totalBytes, type);
+                if (existing != null) {
+                    deleteDirectory(dir);
+                    redis.delete(breakpointKey);
+                    log.info("聊天文件合并阶段命中秒传：fileId={}, fileHash={}", id, fileHash);
+                    return existing;
+                }
+            }
+
             // 5. 写入附件存储（本机磁盘 / OSS），key 规则与整文件上传保持一致
             String key = "chat/" + sessionId + "/" + LocalDateTime.now().format(MONTH_FORMAT)
                     + "/" + UUID.randomUUID().toString().replace("-", "") + extension(mergedName);
@@ -282,20 +322,15 @@ public class ChatChunkServiceImpl implements ChatChunkService {
             entity.setFileSize(totalBytes);
             entity.setContentType(type);
             entity.setStorageKey(key);
+            entity.setFileSha256(fileHash);
             entity.setCreateTime(LocalDateTime.now());
             fileMapper.insert(entity);
+            cacheFileHash(entity);
 
             deleteDirectory(dir);
+            redis.delete(breakpointKey);
             log.info("聊天分片合并完成：fileId={} -> {}（{} 片 / {} 字节）", id, key, totalChunks, totalBytes);
-
-            ChatFileVO vo = new ChatFileVO();
-            vo.setId(entity.getId());
-            vo.setSessionId(sessionId);
-            vo.setFileName(mergedName);
-            vo.setFileSize(totalBytes);
-            vo.setContentType(type);
-            vo.setCreateTime(entity.getCreateTime());
-            return vo;
+            return toVO(entity);
         }
     }
 
@@ -318,6 +353,7 @@ public class ChatChunkServiceImpl implements ChatChunkService {
                     long newest = newestModified(dir);
                     if (newest > 0 && newest < deadline) {
                         deleteDirectory(dir);
+                        redis.delete(BREAKPOINT_KEY_PREFIX + dir.getFileName().toString());
                         removed++;
                     }
                 } catch (IOException e) {
@@ -331,6 +367,217 @@ public class ChatChunkServiceImpl implements ChatChunkService {
             log.info("聊天分片清理完成：删除 {} 个超过 {} 小时未更新的上传任务",
                     removed, properties.getUpload().getChunkTtlHours());
         }
+    }
+
+    // ==================== Redis 断点清单 ====================
+
+    private boolean isDifferentUpload(Map<Object, Object> state, Integer totalChunks, String fileSha256) {
+        if (state.isEmpty()) {
+            return false;
+        }
+        Object previousTotal = state.get(FIELD_TOTAL_CHUNKS);
+        if (previousTotal != null && !String.valueOf(totalChunks).equals(String.valueOf(previousTotal))) {
+            return true;
+        }
+        Object previousHash = state.get(FIELD_FILE_SHA256);
+        return fileSha256 != null && previousHash != null && !String.valueOf(previousHash).isBlank()
+                && !fileSha256.equalsIgnoreCase(String.valueOf(previousHash));
+    }
+
+    /**
+     * 分片内容仍在磁盘，Redis 保存分片序号与哈希清单。本地哈希文件丢失时可从 Redis 恢复，
+     * 合并阶段仍会重算真实内容哈希，因此缓存中的断点信息不会绕过完整性校验。
+     */
+    private Map<Integer, String> loadChunkHashes(Map<Object, Object> state, Path dir, Integer totalChunks) {
+        Map<Integer, String> hashes = new java.util.TreeMap<>();
+        if (!Files.isDirectory(dir)) {
+            return hashes;
+        }
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path part : files.filter(Files::isRegularFile).toList()) {
+                String name = part.getFileName().toString();
+                if (!name.endsWith(PART_SUFFIX)) {
+                    continue;
+                }
+                int index;
+                try {
+                    index = Integer.parseInt(name.substring(0, name.length() - PART_SUFFIX.length()));
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                if (index < 1 || index > totalChunks) {
+                    continue;
+                }
+
+                Path hashFile = dir.resolve(hashName(index));
+                String hash = null;
+                if (Files.isRegularFile(hashFile)) {
+                    try {
+                        hash = Files.readString(hashFile, StandardCharsets.UTF_8).trim();
+                    } catch (IOException e) {
+                        log.warn("读取聊天分片哈希失败：{}", hashFile);
+                    }
+                }
+                if (!isSha256(hash)) {
+                    Object cached = state.get(CHUNK_FIELD_PREFIX + index);
+                    if (cached != null && isSha256(String.valueOf(cached))) {
+                        hash = String.valueOf(cached);
+                        try {
+                            Files.writeString(hashFile, hash, StandardCharsets.UTF_8);
+                        } catch (IOException e) {
+                            throw new BusinessException(500, "恢复分片断点失败");
+                        }
+                    }
+                }
+                if (isSha256(hash)) {
+                    hashes.put(index, hash.toLowerCase(Locale.ROOT));
+                }
+            }
+            return hashes;
+        } catch (IOException e) {
+            throw new BusinessException(500, "读取分片目录失败");
+        }
+    }
+
+    private void persistBreakpoint(String key, ChatChunkCheckDTO dto, String fileSha256,
+                                   Map<Integer, String> hashes) {
+        Map<String, String> manifest = new LinkedHashMap<>();
+        manifest.put(FIELD_TOTAL_CHUNKS, String.valueOf(dto.getTotalChunks()));
+        if (fileSha256 != null) {
+            manifest.put(FIELD_FILE_SHA256, fileSha256);
+        }
+        if (dto.getFileName() != null) {
+            manifest.put("fileName", safeFileName(dto.getFileName()));
+        }
+        if (dto.getFileSize() != null) {
+            manifest.put("fileSize", String.valueOf(dto.getFileSize()));
+        }
+        if (dto.getContentType() != null) {
+            manifest.put("contentType", safeContentType(dto.getContentType()));
+        }
+        manifest.put("updatedAt", LocalDateTime.now().toString());
+        hashes.forEach((index, hash) -> manifest.put(CHUNK_FIELD_PREFIX + index, hash));
+        redis.opsForHash().putAll(key, manifest);
+        redis.expire(key, chunkTtl());
+    }
+
+    private void saveBreakpointChunk(String key, Integer chunkIndex, String hash) {
+        redis.opsForHash().put(key, CHUNK_FIELD_PREFIX + chunkIndex, hash);
+        redis.expire(key, chunkTtl());
+    }
+
+    private void removeBreakpointChunk(String key, Integer chunkIndex) {
+        redis.opsForHash().delete(key, CHUNK_FIELD_PREFIX + chunkIndex);
+    }
+
+    private Duration chunkTtl() {
+        return Duration.ofHours(Math.max(1, properties.getUpload().getChunkTtlHours()));
+    }
+
+    private String breakpointKey(Long sessionId, Integer userId, String fileId) {
+        return BREAKPOINT_KEY_PREFIX + sessionId + "_" + userId + "_" + fileId;
+    }
+
+    // ==================== 整文件秒传去重 ====================
+
+    private ChatFileVO reuseCompletedFile(Integer userId, Long sessionId, String fileSha256,
+                                          String originalName, Long fileSize, String contentType) {
+        if (fileSize == null || fileSize <= 0) {
+            throw new BusinessException(400, "文件大小必须大于 0");
+        }
+        String fileName = safeFileName(originalName);
+        String type = safeContentType(contentType);
+        long limit = type.startsWith("image/") ? properties.getImageMaxBytes() : properties.getFileMaxBytes();
+        if (fileSize > limit) {
+            throw new BusinessException(413, type.startsWith("image/")
+                    ? "图片不能超过 10MB" : "文件不能超过 100MB");
+        }
+        fileSecurityValidator.validateExtension(fileName, fileSize, limit);
+
+        ChatFile source = findFileByHash(fileSha256);
+        if (source == null) {
+            return null;
+        }
+        if (!fileSize.equals(source.getFileSize())) {
+            throw new BusinessException(409, "文件大小与哈希记录不一致，请重新选择文件");
+        }
+        if (sessionId.equals(source.getSessionId()) && userId.equals(source.getUploaderId())
+                && fileName.equals(source.getFileName())) {
+            return toVO(source);
+        }
+
+        // 每条消息仍使用当前会话、当前上传者的附件 ID，仅复用底层对象，保留原有权限模型。
+        ChatFile reference = new ChatFile();
+        reference.setSessionId(sessionId);
+        reference.setUploaderId(userId);
+        reference.setFileName(fileName);
+        reference.setFileSize(fileSize);
+        reference.setContentType(type);
+        reference.setStorageKey(source.getStorageKey());
+        reference.setFileSha256(fileSha256);
+        reference.setCreateTime(LocalDateTime.now());
+        fileMapper.insert(reference);
+        cacheFileHash(reference);
+        log.info("聊天文件秒传命中：fileHash={}, 复用对象 {}, 新附件 ID {}",
+                fileSha256, source.getStorageKey(), reference.getId());
+        return toVO(reference);
+    }
+
+    private ChatFile findFileByHash(String fileSha256) {
+        String cacheKey = FILE_HASH_KEY_PREFIX + fileSha256;
+        String cachedId = redis.opsForValue().get(cacheKey);
+        if (cachedId != null && !cachedId.isBlank()) {
+            try {
+                ChatFile cached = fileMapper.selectById(Long.valueOf(cachedId));
+                if (cached != null && fileSha256.equals(cached.getFileSha256())) {
+                    return cached;
+                }
+            } catch (NumberFormatException e) {
+                log.warn("聊天文件哈希缓存 ID 非法：{}", cachedId);
+            }
+            redis.delete(cacheKey);
+        }
+
+        ChatFile file = fileMapper.selectOne(Wrappers.<ChatFile>lambdaQuery()
+                .eq(ChatFile::getFileSha256, fileSha256)
+                .orderByDesc(ChatFile::getId)
+                .last("LIMIT 1"));
+        if (file != null) {
+            cacheFileHash(file);
+        }
+        return file;
+    }
+
+    private void cacheFileHash(ChatFile file) {
+        if (file.getId() != null && file.getFileSha256() != null) {
+            redis.opsForValue().set(FILE_HASH_KEY_PREFIX + file.getFileSha256(), String.valueOf(file.getId()));
+        }
+    }
+
+    private ChatFileVO toVO(ChatFile entity) {
+        ChatFileVO vo = new ChatFileVO();
+        vo.setId(entity.getId());
+        vo.setSessionId(entity.getSessionId());
+        vo.setFileName(entity.getFileName());
+        vo.setFileSize(entity.getFileSize());
+        vo.setContentType(entity.getContentType());
+        vo.setCreateTime(entity.getCreateTime());
+        return vo;
+    }
+
+    private String normalizeFileSha256(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String hash = value.trim().toLowerCase(Locale.ROOT);
+        if (!isSha256(hash)) {
+            throw new BusinessException(400, "文件 SHA-256 格式不正确");
+        }
+        return hash;
+    }
+
+    private boolean isSha256(String value) {
+        return value != null && SHA256_PATTERN.matcher(value).matches();
     }
 
     // ==================== 内部小工具 ====================

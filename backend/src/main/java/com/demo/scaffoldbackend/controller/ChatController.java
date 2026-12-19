@@ -158,8 +158,7 @@ public class ChatController {
     @PostMapping("/files/chunk/check")
     public Result<ChatChunkCheckVO> chunkCheck(Authentication authentication,
                                                @RequestBody ChatChunkCheckDTO dto) {
-        return Result.success(chatChunkService.check(currentUserId(authentication),
-                dto.getSessionId(), dto.getFileId(), dto.getTotalChunks()));
+        return Result.success(chatChunkService.check(currentUserId(authentication), dto));
     }
 
     /**
@@ -193,9 +192,10 @@ public class ChatController {
                                          @RequestParam String fileId,
                                          @RequestParam String fileName,
                                          @RequestParam Integer totalChunks,
-                                         @RequestParam(required = false) String contentType) {
+                                         @RequestParam(required = false) String contentType,
+                                         @RequestParam(required = false) String fileSha256) {
         return Result.success(chatChunkService.merge(currentUserId(authentication),
-                sessionId, fileId, fileName, totalChunks, contentType));
+                sessionId, fileId, fileName, totalChunks, contentType, fileSha256));
     }
 
     /**

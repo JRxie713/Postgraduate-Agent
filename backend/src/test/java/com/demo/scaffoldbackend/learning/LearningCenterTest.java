@@ -42,7 +42,7 @@ class LearningCenterTest {
         schema = schema.replaceAll("(?m)^--.*$", "").replace("USE kaoyan;", "").replace("SET NAMES utf8mb4;", "");
         for (String statement : schema.split(";")) if (!statement.isBlank()) db.execute(statement);
         db.execute(
-            "create table mock_paper(id int primary key,duration_minutes int,exam_subject varchar(64) default '数学')"
+            "create table mock_paper(id int primary key,duration_minutes int,duration_seconds int,exam_subject varchar(64) default '数学')"
         );
         db.execute(
             "create table mock_exam(id int primary key,user_id int,paper_id int,start_time timestamp,exam_status varchar(20),score double,submit_time timestamp)"
@@ -208,6 +208,19 @@ class LearningCenterTest {
         clock.add(45);
         assertEquals("ENDED", action(s, "heartbeat").get("status"));
         assertEquals(60, sum());
+    }
+
+    @Test
+    void mockSecondsDurationOverridesMinutes() {
+        db.update("insert into mock_paper(id,duration_minutes,duration_seconds) values(1,1,30)");
+        db.update(
+            "insert into mock_exam(id,user_id,paper_id,start_time,exam_status) values(1,1,1,?,'ONGOING')",
+            Instant.ofEpochMilli(clock.now).atZone(StudyTime.ZONE).toLocalDateTime()
+        );
+        var session = start("MOCK", 1, owner);
+        clock.add(31);
+        assertEquals("ENDED", action(session, "heartbeat").get("status"));
+        assertEquals(30, sum());
     }
 
     void mockPaper(int minutes) {

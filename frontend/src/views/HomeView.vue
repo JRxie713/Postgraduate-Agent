@@ -1,10 +1,7 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { createUser, currentUser, deleteUser, logout, updateUser, userList } from '../api/auth'
-import ChatPanel from '../components/chat/ChatPanel.vue'
 import StateBlock from '../components/StateBlock.vue'
-import AssistantPage from '../features/assistant/AssistantPage.vue'
-import PracticeView from '../features/practice/PracticeView.vue'
 import { chat, connect as connectChat, disconnect as disconnectChat } from '../chat/store'
 import {
   createPlan,
@@ -17,14 +14,8 @@ import {
   updateTaskStatus
 } from '../api/study'
 import { REFRESH_KEY, TOKEN_KEY } from '../api/http'
-import AdminPlatformPanel from './AdminPlatformPanel.vue'
-import LearningCenter from '../features/learning/LearningCenter.vue'
-import MockExamHome from '../features/mock-exam/MockExamHome.vue'
-import SchoolAnalyticsPage from '../features/school-analytics/SchoolAnalyticsPage.vue'
 import { mySubscriptions, subscribe, unsubscribe } from '../features/school-analytics/api'
 import { track } from '../features/school-analytics/track'
-import SearchPage from '../features/search/SearchPage.vue'
-import InterviewPanel from './InterviewPanel.vue'
 import {
   createGroup,
   deleteGroup,
@@ -35,6 +26,17 @@ import {
   saveUserGroups,
   updateGroup
 } from '../api/rbac'
+
+// 业务页面按需下载；公共布局和学习计划仍保留在工作台 chunk。
+const AssistantPage = defineAsyncComponent(() => import('../features/assistant/AssistantPage.vue'))
+const PracticeView = defineAsyncComponent(() => import('../features/practice/PracticeView.vue'))
+const InterviewPanel = defineAsyncComponent(() => import('./InterviewPanel.vue'))
+const ChatPanel = defineAsyncComponent(() => import('../components/chat/ChatPanel.vue'))
+const LearningCenter = defineAsyncComponent(() => import('../features/learning/LearningCenter.vue'))
+const MockExamHome = defineAsyncComponent(() => import('../features/mock-exam/MockExamHome.vue'))
+const SchoolAnalyticsPage = defineAsyncComponent(() => import('../features/school-analytics/SchoolAnalyticsPage.vue'))
+const SearchPage = defineAsyncComponent(() => import('../features/search/SearchPage.vue'))
+const AdminPlatformPanel = defineAsyncComponent(() => import('./AdminPlatformPanel.vue'))
 
 const emit = defineEmits(['logout'])
 
@@ -59,6 +61,23 @@ const TAB_TITLES = {
   rbac: '权限组',
   dashboard: '平台管理'
 }
+const tabNames = new Set(Object.keys(TAB_TITLES))
+function readHashTab() {
+  const name = window.location.hash.slice(1)
+  return tabNames.has(name) ? name : ''
+}
+const initialTab = readHashTab()
+if (initialTab) tab.value = initialTab
+function syncHashTab() {
+  const next = readHashTab()
+  if (next && next !== tab.value) tab.value = next
+}
+watch(tab, (next) => {
+  if (tabNames.has(next) && window.location.hash !== `#${next}`) {
+    window.history.replaceState(null, '', `#${next}`)
+  }
+  if (user.value && permissionsReady.value) loadTabData(next)
+})
 const currentTitle = computed(() => tab.value === 'dashboard' && isStudent.value ? '学习中心' : TAB_TITLES[tab.value] || '工作台')
 
 // ===== 布局：侧栏折叠（记忆到本地） =====
@@ -272,7 +291,7 @@ const canManageRbac = computed(() => hasPerm('rbac:manage'))
 // ===== 权限组（禅道式 RBAC） =====
 const rbacGroups = ref([])
 const rbacCatalog = ref([])
-const rbacLoading = ref(false)
+const rbacLoaded = ref(false)
 const editingGroup = ref({ id: null, name: '', description: '', status: 'NORMAL', privileges: [] })
 const assigning = ref(false)
 const assignUserId = ref('')
@@ -301,7 +320,7 @@ async function loadUser() {
   if (data.code === 200) {
     user.value = data.data
     await loadPermissions()
-    if (isAdmin.value) tab.value = 'policy'
+    if (isAdmin.value && !initialTab) tab.value = 'policy'
   } else {
     message.value = data.message || '获取用户信息失败'
   }
@@ -324,20 +343,35 @@ const TAB_PERMISSION = {
   interview: 'interview:view'
 }
 
+const TAB_ROLES = {
+  plan: ['STUDENT', 'TEACHER'],
+  assistant: ['STUDENT'],
+  practice: ['STUDENT'],
+  interview: ['STUDENT'],
+  checkin: ['STUDENT'],
+  dashboard: ['ADMIN', 'STUDENT']
+}
+function tabRoleAllowed(name) {
+  return !TAB_ROLES[name] || TAB_ROLES[name].includes(user.value?.userRole)
+}
+
 function ensureTabAllowed() {
   const need = TAB_PERMISSION[tab.value]
   const learningDenied = (tab.value === 'plan' || tab.value === 'checkin') && !hasPerm('checkin:view')
-  if ((need && !hasPerm(need)) || learningDenied) {
+  if (!tabRoleAllowed(tab.value) || (need && !hasPerm(need)) || learningDenied) {
     tab.value = pickAllowedTab()
   }
 }
 
-/** 权限被收回后，按顺序找一个仍有权限的页面，避免停在空白页 */
+/** 权限被收回或深链角色不匹配时，切换到当前角色可用的页面。 */
 function pickAllowedTab() {
-  const order = ['schoolAnalytics', 'mock', 'policy', 'search', 'chat', 'checkin']
+  const order = isAdmin.value
+    ? ['policy', 'schoolAnalytics', 'mock', 'search', 'chat', 'dashboard']
+    : ['schoolAnalytics', 'mock', 'policy', 'search', 'chat', 'assistant', 'practice', 'checkin', 'plan']
   for (const name of order) {
-    const need = TAB_PERMISSION[name] || 'checkin:view'
-    if (hasPerm(need)) return name
+    if (!tabRoleAllowed(name)) continue
+    const need = TAB_PERMISSION[name] || ((name === 'plan' || name === 'checkin') ? 'checkin:view' : '')
+    if (!need || hasPerm(need)) return name
   }
   return isAdmin.value ? 'dashboard' : 'policy'
 }
@@ -475,7 +509,7 @@ function syncPolicyPageSize(reload = true) {
   if (nextSize !== policyPageSize.value) {
     policyPageSize.value = nextSize
     policyPage.value = 1
-    if (reload) loadPolicies()
+    if (reload && tab.value === 'policy') loadPolicies()
   }
 }
 
@@ -612,7 +646,6 @@ async function doLogout() {
 
 // ===== 权限组管理 =====
 async function loadRbac() {
-  rbacLoading.value = true
   const [groups, catalog] = await Promise.all([groupList(), permissionCatalog()])
   if (groups.code === 200) {
     rbacGroups.value = groups.data || []
@@ -622,7 +655,7 @@ async function loadRbac() {
   if (catalog.code === 200) {
     rbacCatalog.value = catalog.data || []
   }
-  rbacLoading.value = false
+  rbacLoaded.value = true
 }
 
 function selectGroup(group) {
@@ -714,19 +747,29 @@ async function submitAssign() {
   }
 }
 
+const loadedTabs = new Set()
+async function loadTabData(name) {
+  if (loadedTabs.has(name)) return
+  loadedTabs.add(name)
+  if (name === 'plan' && !isAdmin.value) await loadPlans()
+  else if (name === 'policy') await Promise.all([loadPolicies(), loadSubscriptions()])
+  else if (name === 'user' && canViewUsers.value) await loadUsers()
+  else if (name === 'rbac' && canManageRbac.value) await loadRbac()
+}
+
 onMounted(async () => {
   syncPolicyPageSize(false)
   window.addEventListener('resize', syncPolicyPageSize)
+  window.addEventListener('hashchange', syncHashTab)
   await loadUser()
   if (user.value && user.value.id) connectChat(user.value.id)
-  await Promise.all(isAdmin.value ? [loadPolicies(), loadSubscriptions()] : [loadPlans(), loadPolicies(), loadSubscriptions()])
-  if (canViewUsers.value) await loadUsers()
-  if (canManageRbac.value) await loadRbac()
+  await loadTabData(tab.value)
 })
 
 onUnmounted(() => {
   disconnectChat()
   window.removeEventListener('resize', syncPolicyPageSize)
+  window.removeEventListener('hashchange', syncHashTab)
 })
 </script>
 
@@ -824,7 +867,7 @@ onUnmounted(() => {
           </span>
         </button>
 
-        <nav class="nav" aria-label="主导航">
+        <nav class="nav" :class="{ ready: permissionsReady }" aria-label="主导航">
           <div class="nav-group nav-group-core">
             <button
               v-if="(isAdmin || isStudent) && (!permissionsReady || hasPerm('school:view'))"
@@ -1359,6 +1402,8 @@ onUnmounted(() => {
             <span class="hint">用户 → 权限组 → 模块 / 方法，与禅道一致</span>
           </div>
 
+          <p v-if="!rbacLoaded" class="empty rbac-status" role="status">加载中…</p>
+          <template v-else>
           <div class="chips">
             <button class="chip" type="button" @click="resetGroupForm">+ 新建权限组</button>
             <button
@@ -1371,8 +1416,6 @@ onUnmounted(() => {
               {{ group.name }}（{{ group.privileges.length }}）
             </button>
           </div>
-
-          <p v-if="rbacLoading" class="empty">加载中…</p>
 
           <form class="create-plan rbac-form" @submit.prevent="submitGroup">
             <label>
@@ -1433,6 +1476,7 @@ onUnmounted(() => {
               {{ assigning ? '保存中…' : '保存分组' }}
             </button>
           </div>
+          </template>
         </section>
 
         <!-- 独立模考 -->
@@ -1803,6 +1847,10 @@ onUnmounted(() => {
 .nav {
   display: grid;
   gap: var(--space-3);
+  visibility: hidden;
+}
+.nav.ready {
+  visibility: visible;
 }
 .nav-group {
   display: grid;

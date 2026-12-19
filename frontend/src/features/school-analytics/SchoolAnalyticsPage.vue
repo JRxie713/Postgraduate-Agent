@@ -1,4 +1,4 @@
-﻿<template>
+﻿﻿<template>
   <div class="sa-page">
     <header class="sa-page-head">
       <div>
@@ -20,22 +20,24 @@
     </nav>
 
     <main class="sa-body">
-      <RecommendPanel :active="active === 'recommend'" v-show="active === 'recommend'" :user-id="userId" @compare="onCompare" />
-      <ComparePanel v-show="active === 'compare'" :user-id="userId" :preselect="compareTarget" />
-      <FocusPanel v-show="active === 'focus'" :user-id="userId" />
-      <HeatPanel v-show="active === 'heat'" :admin-mode="adminMode" @open-pipeline="switchTab('pipeline')" />
-      <PipelinePanel v-show="active === 'pipeline'" />
+      <RecommendPanel v-if="active === 'recommend'" :active="true" :user-id="userId" @compare="onCompare" />
+      <ComparePanel v-else-if="active === 'compare'" :user-id="userId" :preselect="compareTarget" />
+      <FocusPanel v-else-if="active === 'focus'" :user-id="userId" />
+      <HeatPanel v-else-if="active === 'heat'" :admin-mode="adminMode" @open-pipeline="switchTab('pipeline')" />
+      <PipelinePanel v-else-if="active === 'pipeline'" />
     </main>
   </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import RecommendPanel from './panels/RecommendPanel.vue'
-import ComparePanel from './panels/ComparePanel.vue'
-import FocusPanel from './panels/FocusPanel.vue'
-import HeatPanel from './panels/HeatPanel.vue'
-import PipelinePanel from './panels/PipelinePanel.vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+
+// 只挂载当前面板，避免隐藏面板提前请求数据、启动定时器和创建 DOM。
+const RecommendPanel = defineAsyncComponent(() => import('./panels/RecommendPanel.vue'))
+const ComparePanel = defineAsyncComponent(() => import('./panels/ComparePanel.vue'))
+const FocusPanel = defineAsyncComponent(() => import('./panels/FocusPanel.vue'))
+const HeatPanel = defineAsyncComponent(() => import('./panels/HeatPanel.vue'))
+const PipelinePanel = defineAsyncComponent(() => import('./panels/PipelinePanel.vue'))
 import { trackStayOnLeave } from './track'
 
 const props = defineProps({

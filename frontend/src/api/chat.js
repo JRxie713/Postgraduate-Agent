@@ -34,12 +34,20 @@ export const recallMessage = (id) => request(`/chat/messages/${id}/recall`, { me
 export const getFileUrl = (id) => request(`/chat/files/${id}/url`)
 
 /**
- * 分片上传第一步：问服务端已收到哪些分片（断点续传的依据）
+ * 上传前检查：先按整文件哈希尝试秒传，未命中时返回已收分片（断点续传依据）
  */
-export const checkChatChunks = ({ sessionId, fileId, fileName, totalChunks }) =>
+export const checkChatChunks = ({
+  sessionId,
+  fileId,
+  fileName,
+  totalChunks,
+  fileSha256,
+  fileSize,
+  contentType
+}) =>
   request('/chat/files/chunk/check', {
     method: 'POST',
-    body: { sessionId, fileId, fileName, totalChunks }
+    body: { sessionId, fileId, fileName, totalChunks, fileSha256, fileSize, contentType }
   })
 
 /**
@@ -91,7 +99,14 @@ export function uploadChatChunk({ sessionId, fileId, chunkIndex, chunk, chunkSha
 /**
  * 分片上传第三步：合并分片，返回附件元数据（含 fileId，用于随后发消息）
  */
-export async function mergeChatChunks({ sessionId, fileId, fileName, totalChunks, contentType }) {
+export async function mergeChatChunks({
+  sessionId,
+  fileId,
+  fileName,
+  totalChunks,
+  contentType,
+  fileSha256
+}) {
   const token = localStorage.getItem(TOKEN_KEY)
   const form = new FormData()
   form.append('sessionId', String(sessionId))
@@ -100,6 +115,9 @@ export async function mergeChatChunks({ sessionId, fileId, fileName, totalChunks
   form.append('totalChunks', String(totalChunks))
   if (contentType) {
     form.append('contentType', contentType)
+  }
+  if (fileSha256) {
+    form.append('fileSha256', fileSha256)
   }
 
   let res

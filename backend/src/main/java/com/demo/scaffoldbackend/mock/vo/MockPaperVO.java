@@ -20,6 +20,9 @@ public class MockPaperVO {
     /** 考试时长（分钟） */
     private Integer durationMinutes;
 
+    /** 考试时长（秒） */
+    private Integer durationSeconds;
+
     /** 试卷总分 */
     private Double totalScore;
 

@@ -51,7 +51,7 @@ public class MockExamModuleController {
         return Result.success(mockExamService.listPapers());
     }
 
-    /** 开始考试：生成考试记录与开始/截止时间；存在未超时的进行中记录时续考 */
+    /** 开始考试：生成考试记录与开始/截止时间；进行中记录优先续考，到期记录进入结算 */
     @PostMapping("/exams/start")
     public Result<MockExamStartVO> start(@RequestBody MockStartDTO dto) {
         return Result.success(mockExamService.start(dto, MockAuthUtil.currentUserId()));
@@ -79,8 +79,10 @@ public class MockExamModuleController {
     /** 交卷：客观题自动判分，主观题 AI/规则评分并汇总总分 */
     @PostMapping("/exams/{id}/submit")
     public Result<MockReportVO> submit(@PathVariable Integer id) {
-        learningSessions.finishBusiness(MockAuthUtil.currentUserId(), "MOCK", id);
-        return Result.success(mockExamService.submit(id, MockAuthUtil.currentUserId()));
+        Integer userId = MockAuthUtil.currentUserId();
+        MockReportVO report = mockExamService.submit(id, userId);
+        learningSessions.finishBusiness(userId, "MOCK", id);
+        return Result.success(report);
     }
 
     /** 成绩报告 */

@@ -50,6 +50,11 @@ function changePage(nextPage) {
   page.value = Math.min(Math.max(nextPage, 1), totalPages.value)
 }
 
+function durationText(paper) {
+  const seconds = Number(paper.durationSeconds || 0)
+  return seconds > 0 && seconds < 60 ? `${seconds} 秒` : `${paper.durationMinutes} 分钟`
+}
+
 async function loadPapers() {
   loading.value = true
   message.value = ''
@@ -109,7 +114,7 @@ onMounted(loadPapers)
         <h2>{{ paper.paperName }}</h2>
         <p class="desc">{{ paper.description || '限时独立模考，交卷后查看成绩报告。' }}</p>
         <div class="meta">
-          <span>{{ paper.durationMinutes }} 分钟</span>
+          <span>{{ durationText(paper) }}</span>
           <span>{{ paper.questionCount }} 题</span>
         </div>
         <button class="start" type="button" :disabled="starting" @click="start(paper)">

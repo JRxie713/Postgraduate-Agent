@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { getMockHistory } from '../api'
 
-const emit = defineEmits(['open'])
+const emit = defineEmits(['open', 'resume'])
 
 const items = ref([])
 const loading = ref(false)
@@ -21,12 +21,16 @@ async function loadHistory() {
 }
 
 function statusText(status) {
-  return status === 'SUBMITTED' ? '已交卷' : '进行中'
+  if (status === 'SUBMITTED') return '已交卷'
+  if (status === 'SUBMITTING') return '评分中'
+  return '进行中'
 }
 
 function open(item) {
   if (item.examStatus === 'SUBMITTED') {
     emit('open', item.examId)
+  } else if (item.examStatus === 'ONGOING') {
+    emit('resume', item.paperId)
   }
 }
 
@@ -48,7 +52,7 @@ onMounted(loadHistory)
       <article
         v-for="item in items"
         :key="item.examId"
-        :class="['record', { clickable: item.examStatus === 'SUBMITTED' }]"
+        :class="['record', { clickable: ['SUBMITTED', 'ONGOING'].includes(item.examStatus) }]"
         @click="open(item)"
       >
         <div class="record-main">
@@ -68,7 +72,8 @@ onMounted(loadHistory)
             {{ statusText(item.examStatus) }}
           </span>
           <span v-if="item.examStatus === 'SUBMITTED'" class="view">查看报告</span>
-          <span v-else class="view muted">未交卷</span>
+          <span v-else-if="item.examStatus === 'ONGOING'" class="view">继续考试 / 去结算</span>
+          <span v-else class="view muted">评分中，暂不可查看</span>
         </div>
       </article>
     </div>

@@ -1,12 +1,14 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { getMockReport } from '../api'
+import { useProtectedImages } from '../protected-images'
 
 const props = defineProps({
   examId: { type: Number, required: true }
 })
 
 const emit = defineEmits(['back', 'history'])
+const { previews: answerImages, load: loadAnswerImage } = useProtectedImages()
 
 const report = ref(null)
 const loading = ref(false)
@@ -18,6 +20,11 @@ async function loadReport() {
   const res = await getMockReport(props.examId)
   if (res.code === 200) {
     report.value = res.data
+    for (const question of report.value.questions || []) {
+      if (question.qType === 'SUBJECTIVE' && question.imageUrl) {
+        loadAnswerImage(question.id, question.imageUrl)
+      }
+    }
   } else {
     message.value = res.message || '加载成绩报告失败'
   }
@@ -149,6 +156,12 @@ function scoreText(value) {
             <div class="answer-block">
               <span class="answer-label">你的答案</span>
               <p>{{ question.userAnswer || '未作答' }}</p>
+              <img
+                v-if="question.qType === 'SUBJECTIVE' && answerImages[question.id]"
+                class="answer-image"
+                :src="answerImages[question.id]"
+                alt="原作答图片"
+              />
             </div>
             <div class="answer-block reference">
               <span class="answer-label">参考答案</span>
@@ -433,6 +446,14 @@ function scoreText(value) {
 }
 .answer-block.reference p {
   color: var(--brand-700);
+}
+.answer-image {
+  display: block;
+  margin-top: 10px;
+  max-width: 220px;
+  max-height: 160px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
 }
 .answer-label {
   font-size: 11px;

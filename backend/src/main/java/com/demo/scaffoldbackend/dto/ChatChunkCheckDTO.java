@@ -19,4 +19,13 @@ public class ChatChunkCheckDTO {
 
     /** 这个文件一共切成多少片 */
     private Integer totalChunks;
+
+    /** 整文件 SHA-256，用于秒传去重与合并后的完整性校验 */
+    private String fileSha256;
+
+    /** 文件总字节数，秒传命中时与已有记录交叉校验 */
+    private Long fileSize;
+
+    /** 原始 MIME 类型 */
+    private String contentType;
 }

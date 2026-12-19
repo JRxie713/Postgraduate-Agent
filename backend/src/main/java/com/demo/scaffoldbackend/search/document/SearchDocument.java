@@ -119,7 +119,7 @@ public class SearchDocument {
 
     /**
      * 语义向量：embedding 模型输出，dims 由 search.embedding.dims 控制（默认 1536）。
-     * 为空（未算出 / 未开启）的文档不参与 knn 语义检索，但仍可被全文检索命中。
+     * 为空（未算出 / 未开启）的文档向量相似度按 0 处理，仍可被关键词检索与混合排序命中。
      */
     @Field(type = FieldType.Dense_Vector, dims = 1536)
     private float[] vector;

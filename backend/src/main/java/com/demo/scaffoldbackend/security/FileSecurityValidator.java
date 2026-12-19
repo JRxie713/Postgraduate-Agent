@@ -17,7 +17,7 @@ import java.util.Set;
  *
  * <p>服务端不信任前端传来的 Content-Type 与文件名，依次做四层校验：</p>
  * <ol>
- *   <li>扩展名白名单：只允许图片与常见文档，拒绝 jsp/exe/sh 等可执行后缀</li>
+ *   <li>扩展名白名单：只允许图片、常见文档、压缩包与 MP4 视频，拒绝 jsp/exe/sh 等可执行后缀</li>
  *   <li>MIME 与扩展名一致：Content-Type 与后缀不匹配直接拒绝</li>
  *   <li>魔数校验：读取文件头字节，确认真实类型与声明一致，防止改后缀绕过</li>
  *   <li>文件名规范化：去除路径分隔符，配合 UUID 重命名防目录穿越与覆盖</li>
@@ -46,6 +46,7 @@ public class FileSecurityValidator {
         ALLOWED.put("ppt", Set.of("application/vnd.ms-powerpoint"));
         ALLOWED.put("pptx", Set.of("application/vnd.openxmlformats-officedocument.presentationml.presentation"));
         ALLOWED.put("zip", Set.of("application/zip", "application/x-zip-compressed"));
+        ALLOWED.put("mp4", Set.of("video/mp4", "application/mp4"));
     }
 
     /** 常见类型的魔数（文件头），用于识别改后缀的伪装文件 */

@@ -1,13 +1,14 @@
 package com.demo.scaffoldbackend.mock.service;
 
 import com.demo.scaffoldbackend.common.exception.BusinessException;
+import com.demo.scaffoldbackend.security.FileSecurityValidator;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,42 +20,36 @@ public class MockFileService {
 
     private static final Set<String> ALLOWED_EXT = Set.of("jpg", "jpeg", "png", "webp", "gif", "bmp");
 
+    private static final long MAX_IMAGE_BYTES = 20L * 1024 * 1024;
+
     private final Path root = Paths.get("data", "mock-uploads").toAbsolutePath().normalize();
+    private final FileSecurityValidator fileSecurityValidator;
+
+    public MockFileService(FileSecurityValidator fileSecurityValidator) {
+        this.fileSecurityValidator = fileSecurityValidator;
+    }
 
     /**
      * 保存图片并返回逻辑路径。
      */
-    public String store(byte[] data, String originalFilename, String contentType) {
-        if (data == null || data.length == 0) {
+    public String store(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
             throw new BusinessException(400, "上传的图片为空");
         }
-        if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
-            throw new BusinessException(400, "主观题仅支持上传图片文件");
+        if (file.getSize() > MAX_IMAGE_BYTES) {
+            throw new BusinessException(400, "图片不能超过20MB");
         }
-        String ext = extensionOf(originalFilename, contentType);
+        String ext = fileSecurityValidator.validate(file);
+        if (!ALLOWED_EXT.contains(ext)) {
+            throw new BusinessException(400, "仅支持 jpg、png、gif、webp、bmp 图片");
+        }
         String fileName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
         try {
             Files.createDirectories(root);
-            Files.write(root.resolve(fileName), data);
+            Files.write(root.resolve(fileName), file.getBytes());
         } catch (IOException e) {
             throw new BusinessException(500, "图片保存失败，请稍后重试");
         }
         return "/mock-uploads/" + fileName;
-    }
-
-    private String extensionOf(String filename, String contentType) {
-        if (filename != null && filename.contains(".")) {
-            String ext = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-            if (ALLOWED_EXT.contains(ext)) {
-                return ext;
-            }
-        }
-        return switch (contentType.toLowerCase(Locale.ROOT)) {
-            case "image/png" -> "png";
-            case "image/webp" -> "webp";
-            case "image/gif" -> "gif";
-            case "image/bmp" -> "bmp";
-            default -> "jpg";
-        };
     }
 }

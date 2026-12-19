@@ -18,7 +18,7 @@ import java.util.Map;
  * <ul>
  *   <li>全文检索（关键词高亮 + 拼音错别字容错）</li>
  *   <li>搜索联想提示</li>
- *   <li>语义搜索（embedding + knn，失败自动降级全文）</li>
+ *   <li>语义搜索（关键词 BM25 + embedding 向量相似度加权，失败自动降级全文）</li>
  * </ul>
  * 面向登录用户，走默认安全规则（anyRequest().authenticated()），无需改 SecurityConfig。
  */
@@ -66,13 +66,14 @@ public class SearchController {
     }
 
     /**
-     * 语义搜索：把 query 转向量后 knn 检索；embedding 不可用或无命中时降级为全文搜索。
+     * 语义搜索：关键词 BM25 与向量余弦相似度归一化后加权；embedding 不可用或无命中时降级为全文搜索。
      */
     @GetMapping("/semantic")
     public Result<Map<String, Object>> semantic(@RequestParam(required = false) String keyword,
+                                                @RequestParam(defaultValue = "1") int page,
                                                 @RequestParam(defaultValue = "10") int size) {
         try {
-            return Result.success(searchService.semantic(keyword, size));
+            return Result.success(searchService.semantic(keyword, page, size));
         } catch (Exception e) {
             log.error("[SEARCH] 语义检索失败：{}", e.getMessage());
             return Result.error(500, "语义搜索暂不可用：" + e.getMessage());

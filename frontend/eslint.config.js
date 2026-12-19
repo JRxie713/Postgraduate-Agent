@@ -5,5 +5,6 @@ import { defineConfig } from "eslint/config";
 
 export default defineConfig([
   { files: ["**/*.{js,mjs,cjs,vue}"], plugins: { js }, extends: ["js/recommended"], languageOptions: { globals: globals.browser } },
+  { files: ["perf/**/*.mjs"], languageOptions: { globals: globals.node } },
   pluginVue.configs["flat/essential"],
 ]);

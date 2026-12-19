@@ -150,6 +150,11 @@ search:
   # 搜索默认每页大小
   default-size: 10
 
+  # 混合相关性排序：BM25 与向量余弦相似度分别归一化到 [0,1] 后加权求和
+  ranking:
+    keyword-weight: 0.65
+    vector-weight: 0.35
+
   # ===== 语义向量（embedding）配置：调 OpenAI 兼容 /embeddings 接口 =====
   embedding:
     # 是否为文档计算语义向量；未配置 api-key 时自动跳过，语义搜索降级为全文

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { searchAll, searchSemantic, searchSuggest, searchTypes } from './api'
+import BackToTop from '../../components/BackToTop.vue'
 
 const TYPE_LABEL = {
   question: '题目',
@@ -24,8 +25,26 @@ const errorMsg = ref('')
 const result = ref(null) // { items, total, page, size, pinyin, mode }
 
 const page = ref(1)
+const jumpPage = ref(1)
 const size = 10
 const totalPages = computed(() => Math.max(1, Math.ceil((result.value?.total || 0) / size)))
+const paginationItems = computed(() => {
+  const total = totalPages.value
+  const current = page.value
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
+
+  const visible = new Set([1, total])
+  for (let p = current - 2; p <= current + 2; p++) {
+    if (p >= 1 && p <= total) visible.add(p)
+  }
+  const pages = [...visible].sort((a, b) => a - b)
+  const items = []
+  pages.forEach((p, index) => {
+    if (index > 0 && p - pages[index - 1] > 1) items.push(`gap-${p}`)
+    items.push(p)
+  })
+  return items
+})
 
 let suggestTimer = null
 
@@ -83,6 +102,7 @@ async function doSearch(p = 1) {
   const kw = keyword.value.trim()
   activeKeyword.value = kw
   page.value = p
+  jumpPage.value = p
   errorMsg.value = ''
   if (!kw) {
     result.value = null
@@ -91,7 +111,7 @@ async function doSearch(p = 1) {
   loading.value = true
   try {
     const res = mode.value === 'semantic'
-      ? await searchSemantic(kw, size)
+      ? await searchSemantic(kw, { page: p, size })
       : await searchAll(kw, { docType: docType.value, page: p, size })
     if (res.code === 200) {
       result.value = res.data
@@ -99,7 +119,7 @@ async function doSearch(p = 1) {
       errorMsg.value = res.message || '搜索失败'
       result.value = null
     }
-  } catch (e) {
+  } catch {
     errorMsg.value = '网络异常，请稍后重试'
     result.value = null
   } finally {
@@ -118,8 +138,18 @@ function switchType(t) {
 }
 
 function goPage(p) {
-  if (p < 1 || p > totalPages.value) return
+  if (p < 1 || p > totalPages.value || p === page.value) return
   doSearch(p)
+}
+
+function jumpToPage() {
+  const target = Math.trunc(Number(jumpPage.value))
+  if (!Number.isFinite(target)) {
+    jumpPage.value = page.value
+    return
+  }
+  jumpPage.value = Math.min(totalPages.value, Math.max(1, target))
+  goPage(jumpPage.value)
 }
 
 // ===== 结果展示辅助 =====
@@ -152,7 +182,7 @@ const showPinyinHint = computed(() => {
   <div class="search-page">
     <header class="search-head">
       <h2 class="search-title">全文搜索</h2>
-      <p class="search-sub">支持关键词高亮 · 错别字拼音纠错 · 语义向量检索</p>
+      <p class="search-sub">支持关键词高亮 · 错别字拼音纠错 · BM25 + 向量混合相关性排序</p>
     </header>
 
     <!-- 搜索框 + 联想 -->
@@ -205,6 +235,9 @@ const showPinyinHint = computed(() => {
     <p v-if="result?.mode === 'fallback_fulltext'" class="pinyin-hint">
       语义向量暂不可用，已自动降级为全文检索
     </p>
+    <p v-if="result?.mode === 'hybrid'" class="ranking-hint">
+      混合相关性排序：关键词 BM25 × {{ result.keywordWeight }} + 向量相似度 × {{ result.vectorWeight }}
+    </p>
 
     <!-- 结果列表 -->
     <div v-if="loading" class="search-loading">搜索中…</div>
@@ -223,6 +256,9 @@ const showPinyinHint = computed(() => {
             <span v-if="item.highlightedTitle" v-html="item.highlightedTitle" />
             <span v-else>{{ item.title }}</span>
           </h3>
+          <span v-if="item.relevanceScore != null" class="relevance-score">
+            相关性 {{ Number(item.relevanceScore).toFixed(4) }}
+          </span>
         </div>
         <p class="result-snippet">
           <span v-if="item.highlightedContent" v-html="snippet(item)" />
@@ -231,15 +267,43 @@ const showPinyinHint = computed(() => {
         <p v-if="metaOf(item)" class="result-meta">{{ metaOf(item) }}</p>
       </article>
 
-      <!-- 分页 -->
-      <div v-if="totalPages > 1" class="pagination">
-        <button type="button" :disabled="page <= 1" @click="goPage(page - 1)">上一页</button>
-        <span class="page-info">{{ page }} / {{ totalPages }}</span>
-        <button type="button" :disabled="page >= totalPages" @click="goPage(page + 1)">下一页</button>
+      <!-- 智能分页：少量页全部展示，大量页保留首尾与当前页附近页码 -->
+      <div v-if="totalPages > 1" class="pagination-wrap">
+        <div class="pagination">
+          <button type="button" :disabled="page <= 1" @click="goPage(1)">首页</button>
+          <button type="button" :disabled="page <= 1" @click="goPage(page - 1)">上一页</button>
+          <template v-for="item in paginationItems" :key="item">
+            <button
+              v-if="typeof item === 'number'"
+              type="button"
+              class="page-number"
+              :class="{ active: item === page }"
+              :aria-current="item === page ? 'page' : undefined"
+              @click="goPage(item)"
+            >{{ item }}</button>
+            <span v-else class="page-ellipsis">…</span>
+          </template>
+          <button type="button" :disabled="page >= totalPages" @click="goPage(page + 1)">下一页</button>
+          <button type="button" :disabled="page >= totalPages" @click="goPage(totalPages)">末页</button>
+        </div>
+        <div class="page-jump">
+          <span>共 {{ totalPages }} 页，跳至</span>
+          <input
+            v-model.number="jumpPage"
+            type="number"
+            min="1"
+            :max="totalPages"
+            aria-label="跳转页码"
+            @keyup.enter="jumpToPage"
+          >
+          <span>页</span>
+          <button type="button" @click="jumpToPage">确定</button>
+        </div>
       </div>
     </div>
 
     <div v-else class="empty-state">输入关键词开始搜索，支持联想提示与错别字纠错。</div>
+    <BackToTop />
   </div>
 </template>
 
@@ -298,6 +362,10 @@ const showPinyinHint = computed(() => {
   margin: 0 0 12px; padding: 7px 12px; font-size: 12px; color: #92400e;
   background: #fef3c7; border-radius: 6px;
 }
+.ranking-hint {
+  margin: 0 0 12px; padding: 7px 12px; font-size: 12px; color: #3730a3;
+  background: #eef2ff; border-radius: 6px;
+}
 .search-error {
   margin: 0 0 12px; padding: 7px 12px; font-size: 12px; color: #b91c1c;
   background: #fee2e2; border-radius: 6px;
@@ -318,16 +386,26 @@ const showPinyinHint = computed(() => {
   background: #eef2ff; color: #4338ca;
 }
 .result-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.relevance-score { margin-left: auto; flex-shrink: 0; font-size: 11px; color: #4f46e5; }
 .result-snippet { margin: 8px 0 0; font-size: 13px; color: #4b5563; line-height: 1.6; }
 .result-meta { margin: 8px 0 0; font-size: 12px; color: #9ca3af; }
 
-.pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
-.pagination button {
-  padding: 5px 14px; font-size: 13px; border: 1px solid #d1d5db; background: #fff;
+.pagination-wrap { margin-top: 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 7px; }
+.pagination button, .page-jump button {
+  min-width: 34px; padding: 5px 10px; font-size: 13px; border: 1px solid #d1d5db; background: #fff;
   border-radius: 6px; cursor: pointer; color: #4b5563;
 }
+.pagination button:hover:not(:disabled), .page-jump button:hover { border-color: #6366f1; color: #4f46e5; }
 .pagination button:disabled { opacity: .45; cursor: not-allowed; }
-.page-info { font-size: 13px; color: #6b7280; }
+.pagination .page-number.active { background: #6366f1; border-color: #6366f1; color: #fff; }
+.page-ellipsis { padding: 0 3px; color: #9ca3af; }
+.page-jump { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #6b7280; }
+.page-jump input {
+  width: 54px; padding: 5px 6px; border: 1px solid #d1d5db; border-radius: 6px;
+  text-align: center; outline: none;
+}
+.page-jump input:focus { border-color: #6366f1; }
 
 :deep(mark) { background: #fff3a3; color: #b45309; border-radius: 3px; padding: 0 2px; }
 </style>

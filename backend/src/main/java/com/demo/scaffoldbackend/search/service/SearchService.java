@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 上层搜索能力：全文检索（关键词高亮 + 拼音错别字容错）、搜索联想、语义（knn）检索。
+ * 上层搜索能力：全文检索（关键词高亮 + 拼音错别字容错）、搜索联想、BM25 + 向量混合语义检索。
  * <p>
  * 查询 DSL 统一用 JSON 字符串经 {@code withJson} 提交，规避不同版本客户端 Builder API 的差异；
  * 所有 ES 调用在 Controller 层兜底，ES 不可用时返回友好错误，不抛 500 栈。
@@ -30,6 +30,23 @@ import java.util.Set;
 public class SearchService {
 
     private static final Logger log = LoggerFactory.getLogger(SearchService.class);
+
+    /** 标题权重最高，答案、解析、要点等业务字段次之，正文保留基础权重。 */
+    private static final String KEYWORD_FIELDS = "[\"title^3.0\",\"content\",\"optionInfo^1.5\","
+            + "\"refAnswer^1.5\",\"analysis^1.2\",\"examSubjects\",\"refBooks\","
+            + "\"subTags^1.2\",\"keyPoints^1.2\",\"reference\"]";
+
+    private static final String SCORE_SORT = "\"sort\":[{\"_score\":{\"order\":\"desc\"}},"
+            + "{\"docType\":{\"order\":\"asc\"}},{\"bizId\":{\"order\":\"asc\"}}]";
+
+    /** BM25 与 cosine 分别归一化到 [0,1]，避免原始分数量纲不同导致向量权重失效。 */
+    private static final String HYBRID_SCORE_SCRIPT = "double bm25 = Math.max(_score, 0.0);"
+            + "double keywordScore = bm25 / (bm25 + 1.0);"
+            + "double vectorScore = 0.0;"
+            + "if (doc['vector'].size() != 0) {"
+            + "vectorScore = (1.0 + cosineSimilarity(params.query_vector, 'vector')) / 2.0;"
+            + "}"
+            + "return params.keyword_weight * keywordScore + params.vector_weight * vectorScore;";
 
     private final ElasticsearchClient esClient;
     private final ObjectMapper objectMapper;
@@ -41,6 +58,12 @@ public class SearchService {
 
     @Value("${search.default-size:10}")
     private int defaultSize;
+
+    @Value("${search.ranking.keyword-weight:0.65}")
+    private double keywordWeight;
+
+    @Value("${search.ranking.vector-weight:0.35}")
+    private double vectorWeight;
 
     public SearchService(ElasticsearchClient esClient,
                          ObjectMapper objectMapper,
@@ -138,13 +161,17 @@ public class SearchService {
         return data;
     }
 
-    // ===== 语义检索：query -> embedding -> knn；embedding 失败 / 无结果降级全文 =====
+    // ===== 语义检索：关键词 BM25 + 向量相似度加权；embedding 失败 / 无结果降级全文 =====
 
-    public Map<String, Object> semantic(String keyword, int size) throws Exception {
+    public Map<String, Object> semantic(String keyword, int page, int size) throws Exception {
         String kw = keyword == null ? "" : keyword.trim();
         int sz = size <= 0 ? defaultSize : size;
+        int currentPage = Math.max(1, page);
+        int from = (currentPage - 1) * sz;
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("keyword", kw);
+        data.put("page", currentPage);
+        data.put("size", sz);
 
         if (kw.isEmpty()) {
             data.put("mode", "empty");
@@ -159,28 +186,26 @@ public class SearchService {
         if (qv == null) {
             mode = "fallback_fulltext";
             String pinyin = pinyinService.toPinyin(kw);
-            resp = execute(buildFulltextQuery(kw, pinyin, null, 0, sz));
+            resp = execute(buildFulltextQuery(kw, pinyin, null, from, sz));
         } else {
-            mode = "semantic";
-            String vec = objectMapper.writeValueAsString(qv);
-            int numCandidates = Math.max(sz * 5, 50);
-            String json = "{\"size\":" + sz
-                    + ",\"_source\":{\"excludes\":[\"vector\"]}"
-                    + ",\"knn\":{\"field\":\"vector\",\"query_vector\":" + vec
-                    + ",\"k\":" + sz + ",\"num_candidates\":" + numCandidates + "}}";
-            resp = execute(json);
-            // knn 无命中（向量缺失 / 无数据）时降级全文，保证「能搜出来」
+            mode = "hybrid";
+            String pinyin = pinyinService.toPinyin(kw);
+            resp = execute(buildHybridQuery(kw, pinyin, qv, from, sz));
             if (resp.hits().hits().isEmpty()) {
-                log.info("[SEARCH] 语义检索无命中，降级为全文检索：{}", kw);
+                log.info("[SEARCH] 混合检索无命中，降级为全文检索：{}", kw);
                 mode = "fallback_fulltext";
-                String pinyin = pinyinService.toPinyin(kw);
-                resp = execute(buildFulltextQuery(kw, pinyin, null, 0, sz));
+                resp = execute(buildFulltextQuery(kw, pinyin, null, from, sz));
             }
         }
 
         List<Map<String, Object>> items = parseItems(resp, kw);
         long total = resp.hits().total() == null ? items.size() : resp.hits().total().value();
         data.put("mode", mode);
+        data.put("ranking", "hybrid".equals(mode) ? "bm25_vector" : "bm25");
+        if ("hybrid".equals(mode)) {
+            data.put("keywordWeight", keywordWeight);
+            data.put("vectorWeight", vectorWeight);
+        }
         data.put("total", total);
         data.put("items", items);
         return data;
@@ -188,24 +213,45 @@ public class SearchService {
 
     // ===== 内部工具 =====
 
-    private String buildFulltextQuery(String kw, String pinyin, String docType, int from, int size) {
+    String buildFulltextQuery(String kw, String pinyin, String docType, int from, int size) {
+        return "{\"from\":" + from + ",\"size\":" + size
+                + ",\"_source\":{\"excludes\":[\"vector\"]}"
+                + ",\"query\":" + buildKeywordQuery(kw, pinyin, docType, 1)
+                + "," + SCORE_SORT + "}";
+    }
+
+    /** 混合查询：关键词得分作为 script_score 的 _score，再叠加当前查询向量与文档向量的余弦相似度。 */
+    String buildHybridQuery(String kw, String pinyin, float[] queryVector, int from, int size) throws Exception {
+        return "{\"from\":" + from + ",\"size\":" + size
+                + ",\"_source\":{\"excludes\":[\"vector\"]}"
+                + ",\"query\":{\"script_score\":{\"query\":"
+                + buildKeywordQuery(kw, pinyin, null, 0)
+                + ",\"script\":{\"source\":" + str(HYBRID_SCORE_SCRIPT)
+                + ",\"params\":{\"keyword_weight\":" + keywordWeight
+                + ",\"vector_weight\":" + vectorWeight
+                + ",\"query_vector\":" + objectMapper.writeValueAsString(queryVector)
+                + "}}}},"
+                + SCORE_SORT + "}";
+    }
+
+    private String buildKeywordQuery(String kw, String pinyin, String docType, int minimumShouldMatch) {
         StringBuilder sb = new StringBuilder();
-        sb.append("{\"from\":").append(from).append(",\"size\":").append(size)
-                .append(",\"_source\":{\"excludes\":[\"vector\"]}")
-                .append(",\"query\":{\"bool\":{\"should\":[")
+        sb.append("{\"bool\":{\"should\":[")
                 .append("{\"multi_match\":{\"query\":").append(str(kw))
-                .append(",\"fields\":[\"title^2\",\"content\"],\"type\":\"best_fields\"}}");
+                .append(",\"fields\":").append(KEYWORD_FIELDS).append(",\"type\":\"best_fields\"}}");
         if (pinyin != null && !pinyin.isBlank()) {
             sb.append(",{\"multi_match\":{\"query\":").append(str(pinyin))
                     .append(",\"fields\":[\"titlePinyin^2\",\"contentPinyin\"],\"type\":\"best_fields\"}}");
         }
         sb.append(",{\"match\":{\"title\":{\"query\":").append(str(kw)).append(",\"fuzziness\":\"AUTO\"}}}")
-                .append("],\"minimum_should_match\":1");
+                .append("],\"minimum_should_match\":").append(minimumShouldMatch);
         if (docType != null && !docType.isBlank()) {
             sb.append(",\"filter\":{\"term\":{\"docType\":").append(str(docType.trim())).append("}}");
+        } else if (minimumShouldMatch == 0) {
+            // ES 9 中只有 should 且 minimum_should_match=0 时可能返回空集；match_all 过滤器保证向量-only 文档也参与评分。
+            sb.append(",\"filter\":{\"match_all\":{}}");
         }
-        sb.append("}}").append("}");
-        return sb.toString();
+        return sb.append("}}").toString();
     }
 
     private SearchResponse<SearchDocument> execute(String json) throws Exception {
@@ -221,6 +267,9 @@ public class SearchService {
                 continue;
             }
             Map<String, Object> item = objectMapper.convertValue(src, Map.class);
+            if (hit.score() != null && !Double.isNaN(hit.score())) {
+                item.put("relevanceScore", hit.score());
+            }
             item.put("highlightedTitle", highlightTitle(src.getTitle(), keyword));
             item.put("highlightedContent", highlightSnippet(src.getContent(), keyword));
             items.add(item);
