@@ -67,9 +67,9 @@ public class SecurityConfig {
                         "/api/user/email-code", "/api/user/login/email").permitAll()
                 // WebSocket 握手使用一次性票据自行鉴权；本地文件下载使用带签名的临时令牌
                 .requestMatchers("/ws", "/ws/**", "/api/chat/files/raw").permitAll()
-                .requestMatchers("/actuator/health").permitAll()
+                .requestMatchers("/actuator/**").permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers("/actuator/health").permitAll()
+                .requestMatchers("/actuator/**").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint((request, response, authException) ->
