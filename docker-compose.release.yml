@@ -37,11 +37,10 @@ services:
     image: redis:7-alpine
     container_name: redis
     restart: unless-stopped
-    command: redis-server --requirepass redis123456 --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    # 演示环境：不开 AOF、不挂卷，重启自动清空 auth:perm:* 等临时缓存
+    command: redis-server --requirepass redis123456 --maxmemory 512mb --maxmemory-policy allkeys-lru
     ports:
       - "6380:6379"
-    volumes:
-      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "redis123456", "ping"]
       interval: 10s

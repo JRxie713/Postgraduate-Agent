@@ -1,7 +1,7 @@
 # ============================================================
 # pa-mysql 自包含镜像
-# 内嵌 my.cnf（binlog ROW） + kaoyan.sql 初始化
-# 对方拿到镜像后无需任何本地文件
+# 内嵌：my.cnf + 完整种子 SQL + 4 个补丁脚本
+# 对方拿到镜像后无需任何本地文件，空盘首次启动自动全部灌好
 # ============================================================
 FROM mysql:8.0
 
@@ -13,16 +13,16 @@ ENV MYSQL_ROOT_PASSWORD=root123456 \
     MYSQL_COLLATION=utf8mb4_unicode_ci \
     TZ=Asia/Shanghai
 
-# 时区
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
-# MySQL 主配置（开启 binlog ROW，Canal 必需）
 COPY deploy/mysql/my.cnf /etc/mysql/conf.d/my.cnf
 
-# 初始化脚本（官方 entrypoint 空盘启动时自动执行）
 COPY deploy/mysql/init/00-init-users.sql /docker-entrypoint-initdb.d/00-init-users.sql
 COPY deploy/mysql/init/99-load-project-data.sh /docker-entrypoint-initdb.d/99-load-project-data.sh
 RUN chmod +x /docker-entrypoint-initdb.d/99-load-project-data.sh
 
-# 项目完整 SQL（空盘首次启动时自动导入）
 COPY docs/sql/kaoyan.sql /tmp/kaoyan.sql
+COPY docs/sql/modules/07-security.sql /tmp/07-security.sql
+COPY docs/sql/modules/03-mock-exam.sql /tmp/03-mock-exam.sql
+COPY docs/sql/20261219-mock-exam-30s-demo.sql /tmp/20261219-mock-exam-30s-demo.sql
+COPY docs/sql/modules/08-rbac-grant.sql /tmp/08-rbac-grant.sql
