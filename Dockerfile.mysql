@@ -1,7 +1,8 @@
 # ============================================================
 # pa-mysql 自包含镜像
-# 内嵌：my.cnf + 完整种子 SQL + 4 个补丁脚本
-# 对方拿到镜像后无需任何本地文件，空盘首次启动自动全部灌好
+# 内嵌：my.cnf + kaoyan.sql + 9 个增量脚本 + 2 个初始化脚本
+# 对方拿到镜像后无需任何本地文件
+# 09-chat-file-dedup.sql 不加（裸 ADD COLUMN，重复执行报错）
 # ============================================================
 FROM mysql:8.0
 
@@ -17,12 +18,24 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 COPY deploy/mysql/my.cnf /etc/mysql/conf.d/my.cnf
 
-COPY deploy/mysql/init/00-init-users.sql /docker-entrypoint-initdb.d/00-init-users.sql
-COPY deploy/mysql/init/99-load-project-data.sh /docker-entrypoint-initdb.d/99-load-project-data.sh
-RUN chmod +x /docker-entrypoint-initdb.d/99-load-project-data.sh
+COPY deploy/mysql/init/00-init-users.sql        /docker-entrypoint-initdb.d/00-init-users.sql
+COPY deploy/mysql/init/99-load-project-data.sh  /docker-entrypoint-initdb.d/99-load-project-data.sh
+COPY deploy/mysql/init/99z-post-fix.sh          /docker-entrypoint-initdb.d/99z-post-fix.sh
+RUN chmod +x /docker-entrypoint-initdb.d/99-load-project-data.sh \
+            /docker-entrypoint-initdb.d/99z-post-fix.sh
 
+# 主种子
 COPY docs/sql/kaoyan.sql /tmp/kaoyan.sql
-COPY docs/sql/modules/07-security.sql /tmp/07-security.sql
-COPY docs/sql/modules/03-mock-exam.sql /tmp/03-mock-exam.sql
-COPY docs/sql/20261219-mock-exam-30s-demo.sql /tmp/20261219-mock-exam-30s-demo.sql
-COPY docs/sql/modules/08-rbac-grant.sql /tmp/08-rbac-grant.sql
+
+# 模块建表脚本（99z 按顺序 source）
+COPY docs/sql/modules/01-assistant.sql          /tmp/01-assistant.sql
+COPY docs/sql/modules/02-practice.sql           /tmp/02-practice.sql
+COPY docs/sql/modules/04-interview.sql          /tmp/04-interview.sql
+COPY docs/sql/modules/05-school-analytics.sql   /tmp/05-school-analytics.sql
+COPY docs/sql/modules/06-learning-center.sql     /tmp/06-learning-center.sql
+
+# 已有补丁
+COPY docs/sql/modules/07-security.sql           /tmp/07-security.sql
+COPY docs/sql/modules/03-mock-exam.sql          /tmp/03-mock-exam.sql
+COPY docs/sql/20261219-mock-exam-30s-demo.sql   /tmp/30s-demo.sql
+COPY docs/sql/modules/08-rbac-grant.sql         /tmp/08-rbac-grant.sql
