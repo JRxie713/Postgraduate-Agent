@@ -366,7 +366,7 @@ function ensureTabAllowed() {
 /** 权限被收回或深链角色不匹配时，切换到当前角色可用的页面。 */
 function pickAllowedTab() {
   const order = isAdmin.value
-    ? ['policy', 'schoolAnalytics', 'mock', 'search', 'chat', 'dashboard']
+    ? ['dashboard', 'rbac', 'user', 'policy', 'search', 'chat']
     : ['schoolAnalytics', 'mock', 'policy', 'search', 'chat', 'assistant', 'practice', 'checkin', 'plan']
   for (const name of order) {
     if (!tabRoleAllowed(name)) continue
@@ -870,7 +870,46 @@ onUnmounted(() => {
         <nav class="nav" :class="{ ready: permissionsReady }" aria-label="主导航">
           <div class="nav-group nav-group-core">
             <button
-              v-if="(isAdmin || isStudent) && (!permissionsReady || hasPerm('school:view'))"
+              v-if="canViewUsers"
+              :class="['nav-item', 'nav-item-core', 'nav-item-admin', { active: tab === 'user' }]"
+              type="button"
+              @click="tab = 'user'"
+            >
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/></svg></span>
+              <span class="nav-text">
+                <span class="nav-title">用户管理</span>
+                <span class="nav-desc">教师 / 管理员账号</span>
+              </span>
+            </button>
+
+            <button
+              v-if="canManageRbac"
+              :class="['nav-item', 'nav-item-core', 'nav-item-admin', { active: tab === 'rbac' }]"
+              type="button"
+              @click="tab = 'rbac'"
+            >
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><path d="M12 14.4v2.2"/></svg></span>
+              <span class="nav-text">
+                <span class="nav-title">权限组</span>
+                <span class="nav-desc">模块 / 方法授权</span>
+              </span>
+            </button>
+
+            <button
+              v-if="isAdmin"
+              :class="['nav-item', 'nav-item-core', 'nav-item-admin', { active: tab === 'dashboard' }]"
+              type="button"
+              @click="tab = 'dashboard'"
+            >
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 17v-5m5 5V7m5 10v-8"/></svg></span>
+              <span class="nav-text">
+                <span class="nav-title">平台管理</span>
+                <span class="nav-desc">用户与内容资源概览</span>
+              </span>
+            </button>
+
+            <button
+              v-if="isStudent && (!permissionsReady || hasPerm('school:view'))"
               :class="['nav-item', 'nav-item-core', { active: tab === 'schoolAnalytics' }]"
               type="button"
               @click="tab = 'schoolAnalytics'"
@@ -927,7 +966,7 @@ onUnmounted(() => {
               </span>
             </button>
 
-            <button v-if="!permissionsReady || hasPerm('mock:view')" :class="['nav-item', 'nav-item-core', { active: tab === 'mock' }]" type="button" @click="tab = 'mock'">
+            <button v-if="!isAdmin && (!permissionsReady || hasPerm('mock:view'))" :class="['nav-item', 'nav-item-core', { active: tab === 'mock' }]" type="button" @click="tab = 'mock'">
               <span class="nav-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M6 3.5h9l4.5 4.5V20a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z" />
@@ -963,36 +1002,6 @@ onUnmounted(() => {
               <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></span>
               <span class="nav-title">全文搜索</span>
               <span class="nav-desc">联想 / 高亮 / 纠错 / 语义</span>
-            </button>
-            <button
-              v-if="canViewUsers"
-              :class="['nav-item', 'nav-item-sub', { active: tab === 'user' }]"
-              type="button"
-              @click="tab = 'user'"
-            >
-              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/></svg></span>
-              <span class="nav-title">用户管理</span>
-              <span class="nav-desc">教师 / 管理员账号</span>
-            </button>
-            <button
-              v-if="canManageRbac"
-              :class="['nav-item', 'nav-item-sub', { active: tab === 'rbac' }]"
-              type="button"
-              @click="tab = 'rbac'"
-            >
-              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><path d="M12 14.4v2.2"/></svg></span>
-              <span class="nav-title">权限组</span>
-              <span class="nav-desc">模块 / 方法授权</span>
-            </button>
-            <button
-              v-if="isAdmin"
-              :class="['nav-item', 'nav-item-sub', { active: tab === 'dashboard' }]"
-              type="button"
-              @click="tab = 'dashboard'"
-            >
-              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 17v-5m5 5V7m5 10v-8"/></svg></span>
-              <span class="nav-title">平台管理</span>
-              <span class="nav-desc">用户与内容资源概览</span>
             </button>
           </div>
         </nav>
@@ -1974,6 +1983,15 @@ onUnmounted(() => {
 .nav-item-sub.active .nav-title {
   color: var(--brand-700);
   font-weight: 600;
+}
+
+.nav-item-admin .nav-title {
+  font-weight: 600;
+  color: var(--color-text-body);
+}
+
+.nav-item-admin .nav-ico {
+  color: var(--brand-700);
 }
 
 .nav-title {
