@@ -37,11 +37,10 @@ services:
     image: redis:7-alpine
     container_name: redis
     restart: unless-stopped
-    command: redis-server --requirepass redis123456 --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    # 演示环境：不开 AOF、不挂卷，重启自动清空 auth:perm:* 等临时缓存
+    command: redis-server --requirepass redis123456 --maxmemory 512mb --maxmemory-policy allkeys-lru
     ports:
       - "6380:6379"
-    volumes:
-      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "redis123456", "ping"]
       interval: 10s
@@ -133,7 +132,8 @@ services:
       CANAL_ENABLED: "false"
       MAIL_USERNAME: ""
       MAIL_AUTH_CODE: ""
-      DEEPSEEK_API_KEY: ""
+      # DEEPSEEK 三个配置由镜像内置 ENV 提供（构建时通过 --build-arg 打进镜像）
+      # 不在 compose 里重复写，避免覆盖；对方 load 后自动有 key
       CHAT_STORAGE_TYPE: local
       CHAT_STORAGE_LOCAL_DIR: /data/chat-files
       CHAT_CHUNK_DIR: /data/chat-chunks
@@ -143,6 +143,9 @@ services:
       SEARCH_EMBEDDING_DIMS: "1536"
       SEARCH_EMBEDDING_MODEL: text-embedding-3-small
       CAPTCHA_ENABLED: "false"
+    volumes:
+      - chat_files:/data/chat-files
+      - chat_chunks:/data/chat-chunks
     healthcheck:
       test: ["CMD-SHELL", "curl -s http://localhost:8080/actuator/health/liveness | grep -q UP || exit 1"]
       interval: 15s
@@ -175,7 +178,7 @@ services:
       CANAL_ENABLED: "false"
       MAIL_USERNAME: ""
       MAIL_AUTH_CODE: ""
-      DEEPSEEK_API_KEY: ""
+      # DEEPSEEK 由镜像 ENV 提供
       CHAT_STORAGE_TYPE: local
       CHAT_STORAGE_LOCAL_DIR: /data/chat-files
       CHAT_CHUNK_DIR: /data/chat-chunks
@@ -185,6 +188,9 @@ services:
       SEARCH_EMBEDDING_DIMS: "1536"
       SEARCH_EMBEDDING_MODEL: text-embedding-3-small
       CAPTCHA_ENABLED: "false"
+    volumes:
+      - chat_files:/data/chat-files
+      - chat_chunks:/data/chat-chunks
     healthcheck:
       test: ["CMD-SHELL", "curl -s http://localhost:8080/actuator/health/liveness | grep -q UP || exit 1"]
       interval: 15s
@@ -213,9 +219,10 @@ services:
 # ---------- 持久化卷 ----------
 volumes:
   mysql_data:
-  redis_data:
   kafka_data:
   es_data:
+  chat_files:
+  chat_chunks:
 
 networks:
   app-net:
