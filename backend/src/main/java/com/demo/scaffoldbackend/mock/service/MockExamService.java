@@ -1,6 +1,7 @@
 package com.demo.scaffoldbackend.mock.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.demo.scaffoldbackend.common.exception.BusinessException;
 import com.demo.scaffoldbackend.mapper.MockAnswerRecordMapper;
@@ -87,6 +88,10 @@ public class MockExamService {
                 .eq(MockPaper::getStatus, "ENABLED")
                 .orderByAsc(MockPaper::getId));
         List<MockPaperVO> result = new ArrayList<>();
+        if (papers.isEmpty()) {
+            return result;
+        }
+        Map<Integer, Integer> questionCounts = questionCountsOf(papers);
         for (MockPaper paper : papers) {
             MockPaperVO vo = new MockPaperVO();
             vo.setId(paper.getId());
@@ -96,10 +101,34 @@ public class MockExamService {
             vo.setDurationSeconds(durationSecondsOf(paper));
             vo.setTotalScore(paper.getTotalScore());
             vo.setDescription(paper.getDescription());
-            vo.setQuestionCount(snapshotsOf(paper.getId()).size());
+            vo.setQuestionCount(questionCounts.getOrDefault(paper.getId(), 0));
             result.add(vo);
         }
         return result;
+    }
+
+    /** 一次聚合查询算出各试卷题量，避免逐套卷子各查一次（N+1）。 */
+    private Map<Integer, Integer> questionCountsOf(List<MockPaper> papers) {
+        List<Integer> paperIds = new ArrayList<>();
+        for (MockPaper paper : papers) {
+            paperIds.add(paper.getId());
+        }
+        List<Map<String, Object>> rows = snapshotMapper.selectMaps(new QueryWrapper<MockQuestionSnapshot>()
+                .select("paper_id", "COUNT(*) AS total")
+                .in("paper_id", paperIds)
+                .groupBy("paper_id"));
+        Map<Integer, Integer> counts = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            if (row == null) {
+                continue;
+            }
+            Object paperId = row.get("paper_id");
+            Object total = row.get("total");
+            if (paperId instanceof Number id && total instanceof Number count) {
+                counts.put(id.intValue(), count.intValue());
+            }
+        }
+        return counts;
     }
 
     // ===== 开始考试 =====
@@ -110,16 +139,10 @@ public class MockExamService {
             throw new BusinessException(400, "请选择要作答的试卷");
         }
         MockPaper paper = requirePaper(dto.getPaperId());
-        if (!"ENABLED".equalsIgnoreCase(paper.getStatus())) {
-            throw new BusinessException(409, "该试卷已下架");
-        }
-        if (snapshotsOf(paper.getId()).isEmpty()) {
-            throw new BusinessException(409, "该试卷暂无题目");
-        }
-
         LocalDateTime now = LocalDateTime.now();
 
         // 进行中的考试始终先恢复；已到期的记录由前端立即交卷，只结算截止前已保存的答案。
+        // 试卷中途被下架也允许续考，否则学生一刷新就被 409 挡住，记录会永远停在 ONGOING。
         List<MockExamRecord> ongoing = examMapper.selectList(new LambdaQueryWrapper<MockExamRecord>()
                 .eq(MockExamRecord::getUserId, userId)
                 .eq(MockExamRecord::getPaperId, paper.getId())
@@ -127,6 +150,13 @@ public class MockExamService {
                 .orderByDesc(MockExamRecord::getId));
         if (!ongoing.isEmpty()) {
             return buildStart(ongoing.get(0), paper);
+        }
+
+        if (!"ENABLED".equalsIgnoreCase(paper.getStatus())) {
+            throw new BusinessException(409, "该试卷已下架，无法开始新的模考");
+        }
+        if (snapshotsOf(paper.getId()).isEmpty()) {
+            throw new BusinessException(409, "该试卷暂无题目");
         }
 
         MockExamRecord exam = new MockExamRecord();

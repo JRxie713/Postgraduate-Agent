@@ -200,6 +200,13 @@ school-analytics:
     # 单次 poll 最大拉取条数，限制单批窗口大小，避免一次性灌入过多事件拖垮落库
     max-poll-records: ${ANALYTICS_MAX_POLL_RECORDS:20}
 
+# 独立模考配置
+mock:
+  storage:
+    # 主观题作答图片落盘目录。与 chat.storage 同理：相对路径会跟着启动目录走，
+    # 换目录启动会导致旧图片 404；本地开发用 MOCK_STORAGE_LOCAL_DIR 指定绝对路径。
+    local-dir: ${MOCK_STORAGE_LOCAL_DIR:./data/mock-uploads}
+
 # 实时聊天配置
 chat:
   storage:

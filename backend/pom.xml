@@ -203,6 +203,19 @@
             </exclusions>
         </dependency>
 
+        <!-- PDF 文本抽取：教师上传 PDF 试卷时解析文字，再交给 AI 拆题 -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>2.0.31</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
 
         <!-- Quartz 定时任务依赖 -->
         <dependency>

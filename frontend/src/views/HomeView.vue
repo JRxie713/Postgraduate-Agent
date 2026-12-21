@@ -1490,7 +1490,7 @@ onUnmounted(() => {
 
         <!-- 独立模考 -->
         <section v-else-if="tab === 'mock' && hasPerm('mock:view')">
-          <MockExamHome :track-study="isStudent" />
+          <MockExamHome :track-study="isStudent" :can-manage="hasPerm('mock:manage')" />
         </section>
 
         <!-- 平台管理：仅管理员可查看平台统计 -->

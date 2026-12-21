@@ -66,6 +66,27 @@ public class AiGradingService {
     }
 
     /**
+     * 通用文本补全：供试题文本结构化等场景复用同一套模型配置，未配置 Key 或调用失败时返回 null。
+     */
+    public String complete(String systemPrompt, String userContent) {
+        if (!aiEnabled() || userContent == null || userContent.isBlank()) {
+            return null;
+        }
+        try {
+            Map<String, Object> system = new LinkedHashMap<>();
+            system.put("role", "system");
+            system.put("content", systemPrompt);
+            Map<String, Object> user = new LinkedHashMap<>();
+            user.put("role", "user");
+            user.put("content", userContent);
+            return chat(model, List.of(system, user), 0.1, 120);
+        } catch (Exception e) {
+            log.warn("AI 文本补全失败：{}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 主观题评分：AI 可用时调用大模型，否则使用关键词规则 + 预置评语兜底。
      */
     public GradeResult grade(String questionText, String referenceAnswer, String keywords,
@@ -229,13 +250,18 @@ public class AiGradingService {
     // ===== HTTP 调用 =====
 
     private String chat(String modelName, List<Map<String, Object>> messages, double temperature) throws Exception {
+        return chat(modelName, messages, temperature, 30);
+    }
+
+    private String chat(String modelName, List<Map<String, Object>> messages, double temperature,
+                        int timeoutSeconds) throws Exception {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", modelName);
         payload.put("temperature", temperature);
         payload.put("messages", messages);
 
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
-                .timeout(Duration.ofSeconds(30))
+                .timeout(Duration.ofSeconds(timeoutSeconds))
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(

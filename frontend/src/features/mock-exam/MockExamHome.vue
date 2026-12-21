@@ -4,13 +4,17 @@ import { startMockExam } from './api'
 import BackToTop from '../../components/BackToTop.vue'
 
 const PaperList = defineAsyncComponent(() => import('./components/PaperList.vue'))
+const PaperManage = defineAsyncComponent(() => import('./components/PaperManage.vue'))
 const ExamTaking = defineAsyncComponent(() => import('./components/ExamTaking.vue'))
 const ExamReport = defineAsyncComponent(() => import('./components/ExamReport.vue'))
 const ExamHistory = defineAsyncComponent(() => import('./components/ExamHistory.vue'))
-defineProps({ trackStudy: { type: Boolean, default: true } })
+const props = defineProps({
+  trackStudy: { type: Boolean, default: true },
+  canManage: { type: Boolean, default: false }
+})
 
 
-const view = ref('list')
+const view = ref(props.canManage ? 'manage' : 'list')
 const currentExam = ref(null)
 const reportExamId = ref(null)
 const resuming = ref(false)
@@ -67,7 +71,13 @@ function backToList() {
         <h1>模考中心</h1>
         <p class="sub">限时作答 · 客观题自动判分 · 主观题 AI 批改</p>
       </div>
-      <nav v-if="view === 'list' || view === 'history'" class="tabs">
+      <nav v-if="view === 'list' || view === 'history' || view === 'manage'" class="tabs">
+        <button
+          v-if="canManage"
+          :class="['tab', { active: view === 'manage' }]"
+          type="button"
+          @click="view = 'manage'"
+        >试卷管理</button>
         <button
           :class="['tab', { active: view === 'list' }]"
           type="button"
@@ -82,7 +92,8 @@ function backToList() {
     </header>
 
     <p v-if="view === 'history' && resumeMessage" class="message">{{ resumeMessage }}</p>
-    <PaperList v-if="view === 'list'" @start="handleStart" />
+    <PaperManage v-if="view === 'manage'" />
+    <PaperList v-else-if="view === 'list'" @start="handleStart" />
     <ExamTaking
       v-else-if="view === 'taking' && currentExam"
       :exam="currentExam"

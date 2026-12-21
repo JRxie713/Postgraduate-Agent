@@ -2,6 +2,7 @@ package com.demo.scaffoldbackend.mock.service;
 
 import com.demo.scaffoldbackend.common.exception.BusinessException;
 import com.demo.scaffoldbackend.security.FileSecurityValidator;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -13,7 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 主观题图片存储：保存到本机 data/mock-uploads 目录，返回逻辑访问路径。
+ * 主观题图片存储：保存到本机 mock.storage.local-dir（默认 data/mock-uploads），返回逻辑访问路径。
  */
 @Service
 public class MockFileService {
@@ -22,11 +23,13 @@ public class MockFileService {
 
     private static final long MAX_IMAGE_BYTES = 20L * 1024 * 1024;
 
-    private final Path root = Paths.get("data", "mock-uploads").toAbsolutePath().normalize();
+    private final Path root;
     private final FileSecurityValidator fileSecurityValidator;
 
-    public MockFileService(FileSecurityValidator fileSecurityValidator) {
+    public MockFileService(FileSecurityValidator fileSecurityValidator,
+                           @Value("${mock.storage.local-dir:./data/mock-uploads}") String localDir) {
         this.fileSecurityValidator = fileSecurityValidator;
+        this.root = Paths.get(localDir).toAbsolutePath().normalize();
     }
 
     /**
