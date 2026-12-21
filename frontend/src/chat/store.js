@@ -7,6 +7,20 @@ const CHUNK_SIZE = 2 * 1024 * 1024
 const UPLOAD_CONCURRENCY = 3
 const MAX_CHUNK_ATTEMPTS = 4
 
+// 断线重连：指数退避 + 抖动，避免服务端重启时所有客户端同一时刻集中重连
+const RECONNECT_BASE_DELAY = 1000
+const RECONNECT_MAX_DELAY = 30000
+
+// 假连接检测：应用层心跳（服务端 /app/chat.ping 回 pong），防止 socket 表面存活但实际不可达
+const HEARTBEAT_INTERVAL = 20000
+const HEARTBEAT_TIMEOUT = 45000
+
+// 离线消息补拉：分页循环追平，单页失败做指数退避重试
+const RESYNC_MAX_ROUNDS = 50
+const RESYNC_PAGE_SIZE = 100
+const RESYNC_RETRIES = 2
+const RESYNC_RETRY_BASE_DELAY = 500
+
 /**
  * 聊天全局状态（不引入 Pinia，沿用项目现有的 reactive 单例方式）
  *
@@ -38,8 +52,11 @@ export const chat = reactive({
 
 let client = null
 let reconnectTimer = null
+let reconnectAttempt = 0
 let manualClose = false
 let userQueueSubscribed = false
+let heartbeatTimer = null
+let lastPongAt = 0
 const sessionSubs = new Map()
 const fileUrlCache = new Map()
 const typingTimers = {}
@@ -87,9 +104,12 @@ async function openClient() {
     chat.connected = true
     chat.connecting = false
     chat.error = ''
+    reconnectAttempt = 0
+    startHeartbeat()
     userQueueSubscribed = false
     sessionSubs.clear()
     subscribeUserQueues()
+    // 重连成功后先刷新会话（补齐离线期间的未读数），再补拉当前会话消息
     loadSessions()
     if (chat.currentSessionId) resyncSession(chat.currentSessionId)
   }
@@ -99,6 +119,7 @@ async function openClient() {
     chat.connecting = false
     userQueueSubscribed = false
     sessionSubs.clear()
+    stopHeartbeat()
     if (client === current) client = null
     scheduleReconnect()
   }
@@ -107,6 +128,7 @@ async function openClient() {
     chat.error = (frame && frame.headers && frame.headers.message) || '聊天连接异常'
     chat.connected = false
     chat.connecting = false
+    stopHeartbeat()
     if (client === current) client = null
     try {
       current.deactivate()
@@ -118,6 +140,7 @@ async function openClient() {
 
   current.onDisconnect = () => {
     chat.connected = false
+    stopHeartbeat()
   }
 
   try {
@@ -129,16 +152,79 @@ async function openClient() {
   }
 }
 
+/**
+ * 指数退避 + 抖动：第 n 次重连等待 min(30s, 1s * 2^n)，并在 [delay/2, delay] 内随机，
+ * 既避免服务端故障时全网客户端同时重连，也避免固定 4 秒导致的长尾等待。
+ */
+function nextReconnectDelay() {
+  const ceiling = Math.min(RECONNECT_MAX_DELAY, RECONNECT_BASE_DELAY * Math.pow(2, reconnectAttempt))
+  const half = ceiling / 2
+  return Math.round(half + Math.random() * half)
+}
+
 function scheduleReconnect() {
   if (manualClose || !chat.userId || reconnectTimer) return
+  const delay = nextReconnectDelay()
+  reconnectAttempt += 1
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null
     openClient()
-  }, 4000)
+  }, delay)
+}
+
+/** 应用层心跳：服务端 /app/chat.ping 会回 pong，超时未收到即判定为假连接 */
+function startHeartbeat() {
+  stopHeartbeat()
+  lastPongAt = Date.now()
+  heartbeatTimer = setInterval(() => {
+    if (!client || !chat.connected) return
+    if (Date.now() - lastPongAt > HEARTBEAT_TIMEOUT) {
+      console.warn('[chat] 心跳超时，判定为假连接，主动断开并重连')
+      forceReconnect()
+      return
+    }
+    try {
+      client.publish({
+        destination: '/app/chat.ping',
+        headers: { 'content-type': 'text/plain;charset=UTF-8' },
+        body: ''
+      })
+    } catch {
+      // 发布失败交给下一次心跳超时处理
+    }
+  }, HEARTBEAT_INTERVAL)
+}
+
+function stopHeartbeat() {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer)
+    heartbeatTimer = null
+  }
+}
+
+/** 假连接无法靠 close 事件感知，这里主动销毁并走退避重连 */
+function forceReconnect() {
+  stopHeartbeat()
+  const current = client
+  client = null
+  chat.connected = false
+  chat.connecting = false
+  userQueueSubscribed = false
+  sessionSubs.clear()
+  if (current) {
+    try {
+      current.deactivate()
+    } catch {
+      // 忽略关闭异常
+    }
+  }
+  scheduleReconnect()
 }
 
 export function disconnect() {
   manualClose = true
+  reconnectAttempt = 0
+  stopHeartbeat()
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
     reconnectTimer = null
@@ -637,13 +723,15 @@ export function markCurrentRead(force = false) {
   const sessionId = chat.currentSessionId
   const list = chat.messages[sessionId]
   if (!sessionId || !list || !list.length) return
-  const last = list[list.length - 1]
-  if (!force && (lastReadSent[sessionId] || 0) >= last.id) return
-  lastReadSent[sessionId] = last.id
+  // 只上报服务端真实消息 id，本地临时消息（负数 / 字符串 id）不参与已读游标
+  const lastId = lastServerMessageId(list)
+  if (!lastId) return
+  if (!force && (lastReadSent[sessionId] || 0) >= lastId) return
+  lastReadSent[sessionId] = lastId
   const session = chat.sessions.find((item) => item.id === sessionId)
   if (session) session.unreadCount = 0
   recomputeUnread()
-  api.markRead(sessionId, last.id).then((res) => {
+  api.markRead(sessionId, lastId).then((res) => {
     if (res.code !== 200) delete lastReadSent[sessionId]
   })
 }
@@ -693,6 +781,8 @@ function handleInbox(event) {
 
 function handleAck(ack) {
   if (!ack) return
+  // 任何服务端回执（含心跳 pong）都说明连接真实可用，刷新假连接检测时间
+  lastPongAt = Date.now()
   if (!ack.ok) {
     chat.error = ack.message || '消息发送失败'
   }
@@ -782,20 +872,78 @@ function mergeMessages(older, current) {
   return Array.from(map.values()).sort((a, b) => a.id - b.id)
 }
 
-async function resyncSession(sessionId) {
-  // 断线重连后循环补拉，直到追平服务端最新（单页不足 100 条即结束），
-  // 避免原先一次最多拉 100 条导致积压消息遗漏。
-  let rounds = 0
-  while (rounds < 50) {
-    rounds++
-    const list = chat.messages[sessionId] || []
-    const afterId = list.length ? list[list.length - 1].id : undefined
-    const res = await api.listMessages(sessionId, { afterId, size: 100 })
-    if (res.code !== 200 || !res.data || !res.data.length) break
-    res.data.forEach((item) => appendMessage(sessionId, item))
-    if (res.data.length < 100) break
+/**
+ * 单次请求失败重试：最多重试 2 次，退避 500ms、1000ms（500ms * 2^attempt）。
+ * 仍失败则抛出，由补拉循环记录日志并停止，避免把未追平误判成已读。
+ */
+async function fetchWithRetry(fn, retries = RESYNC_RETRIES, baseDelay = RESYNC_RETRY_BASE_DELAY) {
+  let lastError = null
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const result = await fn()
+      if (result && result.code === 200) return result
+      lastError = new Error((result && result.message) || '请求失败')
+    } catch (e) {
+      lastError = e
+    }
+    if (attempt < retries) {
+      await sleep(baseDelay * Math.pow(2, attempt))
+    }
   }
-  markCurrentRead(true)
+  throw lastError || new Error('请求失败')
+}
+
+/**
+ * 从列表末尾向前找最后一个服务端有效 id（正数），跳过负数 / 字符串 id 的本地临时消息。
+ */
+function lastServerMessageId(list) {
+  if (!Array.isArray(list)) return undefined
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const id = list[i] && list[i].id
+    if (typeof id === 'number' && id > 0) return id
+  }
+  return undefined
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * 断线恢复后的离线消息补拉：按 afterId 游标循环追平。
+ *
+ * 只有真正追平（返回条数小于 pageSize 或返回空）才标记已读；
+ * 轮数达到上限或请求重试后仍失败时保留未读，等待下一次重连继续补拉。
+ */
+async function resyncSession(sessionId) {
+  let caughtUp = false
+  try {
+    for (let round = 0; round < RESYNC_MAX_ROUNDS; round += 1) {
+      const list = chat.messages[sessionId] || []
+      const afterId = lastServerMessageId(list)
+      const res = await fetchWithRetry(() =>
+        api.listMessages(sessionId, { afterId, size: RESYNC_PAGE_SIZE }))
+      const page = res.data || []
+      if (!page.length) {
+        caughtUp = true
+        break
+      }
+      page.forEach((item) => appendMessage(sessionId, item))
+      if (page.length < RESYNC_PAGE_SIZE) {
+        caughtUp = true
+        break
+      }
+    }
+  } catch (e) {
+    console.error('[chat] 离线消息补拉失败，保留未读状态，等待下次重连', e)
+    return false
+  }
+  if (!caughtUp) {
+    console.warn(`[chat] 离线消息补拉达到上限 ${RESYNC_MAX_ROUNDS} 轮仍未追平，暂不标记已读`)
+    return false
+  }
+  if (chat.currentSessionId === sessionId) markCurrentRead(true)
+  return true
 }
 
 function sortSessions() {
@@ -829,6 +977,28 @@ function bindVisibility() {
   if (visibilityBound) return
   visibilityBound = true
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) markCurrentRead()
+    if (!document.hidden) handleResume()
   })
+  window.addEventListener('online', handleResume)
+}
+
+/**
+ * 回到前台 / 网络恢复：假连接或系统静默断网后，立即重连并补拉离线期间别人发的消息。
+ */
+function handleResume() {
+  if (!chat.userId || manualClose) return
+  if (!chat.connected) {
+    if (chat.connecting) return
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    reconnectAttempt = 0
+    openClient()
+    return
+  }
+  // 连接仍在：刷新会话未读，并按 afterId 补拉当前会话，补齐可能漏收的消息
+  loadSessions()
+  if (chat.currentSessionId) resyncSession(chat.currentSessionId)
+  else markCurrentRead()
 }

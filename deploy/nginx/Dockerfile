@@ -15,12 +15,8 @@ COPY frontend/package.json      ./package.json
 COPY frontend/package-lock.json ./package-lock.json*   ./
 COPY frontend/tsconfig*.json    ./
 
-# pnpm 有更严格的 lockfile，项目用 npm 就用 npm ci
-RUN if [ -f package-lock.json ]; then \
-        npm ci --no-audit --no-fund; \
-    else \
-        npm install --no-audit --no-fund; \
-    fi
+# lockfile 可能不同步，统一用 npm install（--legacy-peer-deps 避免 peer 依赖冲突）
+RUN npm install --no-audit --no-fund --legacy-peer-deps
 
 # 再 COPY 源码（src 变动才会 invalidate 缓存）
 COPY frontend/ ./

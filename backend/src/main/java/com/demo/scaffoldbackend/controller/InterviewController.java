@@ -192,14 +192,14 @@ public class InterviewController {
     /** 新增复试训练记录 */
     @PreAuthorize("hasAuthority('interview:manage')")
     @PostMapping
-    public Result<InterviewRecordVO> create(@RequestBody InterviewRecordDTO recordDTO) {
+    public Result<InterviewRecordVO> create(@Valid @RequestBody InterviewRecordDTO recordDTO) {
         return null;
     }
 
     /** 更新复试训练记录 */
     @PreAuthorize("hasAuthority('interview:manage')")
     @PutMapping("/{id}")
-    public Result<InterviewRecordVO> update(@PathVariable Integer id, @RequestBody InterviewRecordDTO recordDTO) {
+    public Result<InterviewRecordVO> update(@PathVariable Integer id, @Valid @RequestBody InterviewRecordDTO recordDTO) {
         return null;
     }
 

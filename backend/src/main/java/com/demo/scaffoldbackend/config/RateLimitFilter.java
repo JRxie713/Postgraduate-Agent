@@ -7,15 +7,26 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 全局限流 + IP 黑名单 + UA 校验（反爬虫）
+ *
+ * <p>限流算法采用滑动窗口（Redis ZSET）：以当前时刻为右端点统计最近 60 秒的请求数，
+ * 避免固定窗口在窗口切换瞬间出现"两倍阈值"的突刺。</p>
  */
 public class RateLimitFilter extends OncePerRequestFilter {
+
+    /** 滑动窗口长度：60 秒 */
+    private static final long WINDOW_MS = 60_000L;
+
+    /** ZSET 成员序号，保证同一毫秒内的多次请求也能各自占一个成员 */
+    private static final AtomicLong SEQ = new AtomicLong();
 
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -58,19 +69,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        // 固定窗口限流（按分钟）
-        long window = System.currentTimeMillis() / 60000L;
-        String key = "ratelimit:" + ip + ":" + window;
-        Long count = redis.opsForValue().increment(key);
-        if (count != null && count == 1L) {
-            redis.expire(key, Duration.ofMinutes(1));
-        }
-        if (count != null && count > blockThreshold) {
+        // 滑动窗口限流（以当前时刻为右端点，统计最近 60 秒内的请求数）
+        long now = System.currentTimeMillis();
+        String key = "ratelimit:" + ip;
+        ZSetOperations<String, String> zset = redis.opsForZSet();
+        // 剔除窗口外的历史请求，保证统计的是"最近 60 秒"
+        zset.removeRangeByScore(key, 0, now - WINDOW_MS);
+        zset.add(key, now + ":" + SEQ.incrementAndGet(), now);
+        redis.expire(key, Duration.ofMillis(WINDOW_MS + 1000));
+        Long size = zset.zCard(key);
+        long count = size == null ? 1L : size;
+        if (count > blockThreshold) {
             redis.opsForValue().set("blacklist:ip:" + ip, "blocked", Duration.ofMinutes(blockMinutes));
             writeJson(response, 429, 429, "访问过于频繁，已被临时封禁");
             return;
         }
-        if (count != null && count > globalPerMinute) {
+        if (count > globalPerMinute) {
             writeJson(response, 429, 429, "请求过于频繁，请稍后再试");
             return;
         }

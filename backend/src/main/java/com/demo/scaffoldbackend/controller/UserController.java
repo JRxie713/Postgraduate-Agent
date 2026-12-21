@@ -120,13 +120,13 @@ public class UserController {
     /** 注册 */
     @RateLimit(limit = 10, window = 60)
     @PostMapping("/register")
-    public Result<UserVO> register(@RequestBody UserDTO userDTO) {
+    public Result<UserVO> register(@Valid @RequestBody UserDTO userDTO) {
         return Result.success(authService.register(userDTO));
     }
 
     /** 刷新令牌 */
     @PostMapping("/refresh")
-    public Result<TokenVO> refresh(@RequestBody TokenRefreshDTO tokenRefreshDTO) {
+    public Result<TokenVO> refresh(@Valid @RequestBody TokenRefreshDTO tokenRefreshDTO) {
         return Result.success(authService.refresh(tokenRefreshDTO));
     }
 
@@ -144,7 +144,7 @@ public class UserController {
 
     /** 修改密码 */
     @PutMapping("/password")
-    public Result<Boolean> changePassword(@RequestBody PasswordChangeDTO passwordChangeDTO) {
+    public Result<Boolean> changePassword(@Valid @RequestBody PasswordChangeDTO passwordChangeDTO) {
         return Result.success(authService.changePassword(passwordChangeDTO));
     }
 
@@ -176,14 +176,14 @@ public class UserController {
     /** 新增用户：管理员可创建学生 / 教师 / 管理员账号 */
     @PreAuthorize("hasAuthority('user:create')")
     @PostMapping
-    public Result<UserVO> create(@RequestBody UserDTO userDTO) {
+    public Result<UserVO> create(@Valid @RequestBody UserDTO userDTO) {
         return Result.success(authService.createUser(userDTO));
     }
 
     /** 更新用户：角色、状态、联系方式、密码重置 */
     @PreAuthorize("hasAuthority('user:update')")
     @PutMapping("/{id}")
-    public Result<UserVO> update(@PathVariable Integer id, @RequestBody UserDTO userDTO) {
+    public Result<UserVO> update(@PathVariable Integer id, @Valid @RequestBody UserDTO userDTO) {
         return Result.success(authService.updateUser(id, userDTO));
     }
 
@@ -213,13 +213,13 @@ public class UserController {
 
     /** 新增备考画像 */
     @PostMapping("/profile")
-    public Result<UserProfileVO> createProfile(@RequestBody UserProfileDTO profileDTO) {
+    public Result<UserProfileVO> createProfile(@Valid @RequestBody UserProfileDTO profileDTO) {
         return null;
     }
 
     /** 更新备考画像 */
     @PutMapping("/profile/{id}")
-    public Result<UserProfileVO> updateProfile(@PathVariable Integer id, @RequestBody UserProfileDTO profileDTO) {
+    public Result<UserProfileVO> updateProfile(@PathVariable Integer id, @Valid @RequestBody UserProfileDTO profileDTO) {
         return null;
     }
 

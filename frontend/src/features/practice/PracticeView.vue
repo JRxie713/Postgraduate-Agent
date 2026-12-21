@@ -90,6 +90,24 @@ const sessionAccuracy = computed(() =>
 )
 const sessionWrong = computed(() => sessionAnswers.value.filter((a) => !a.correct))
 
+// ===== 客观题选项键处理（支持单选/多选）=====
+function isMultiType(qType) {
+  const t = (qType || '').toUpperCase()
+  return t.includes('多选') || t.includes('MULTIPLE')
+}
+function answerKeys(answer) {
+  return String(answer || '').toUpperCase().split('').filter((c) => /[A-H]/.test(c)).sort().join('')
+}
+function toggleKeys(currentKeys, key, multi) {
+  if (!multi) return key
+  const set = new Set(answerKeys(currentKeys).split('').filter(Boolean))
+  if (set.has(key)) set.delete(key)
+  else set.add(key)
+  return [...set].sort().join('')
+}
+const currentMulti = computed(() => isMultiType(current.value?.qType))
+const dailyMulti = computed(() => isMultiType(dailyCurrent.value?.qType))
+
 function openQuestion(question) {
   current.value = question
   selectedAnswer.value = ''
@@ -322,6 +340,8 @@ function switchTab(next) {
 function formatTime(value) {
   return value ? String(value).replace('T', ' ').slice(0, 16) : '—'
 }
+const sourceText = (source) => ({ AI: 'AI 变式', MOCK_WRONG: '模考错题', WRONG_BOOK: '错题重练', BANK: '题库' }[source] || '')
+const sourceClass = (source) => ({ AI: 'ai-tag', MOCK_WRONG: 'wrong-tag', WRONG_BOOK: 'wrong-tag' }[source] || '')
 function goSpecial(questionId) {
   wrongDetail.value = null
   recordDetail.value = null
@@ -411,6 +431,7 @@ onMounted(() => {
           <button class="primary" type="button" @click="searchQuestions">筛选</button>
           <button class="ghost" type="button" @click="resetQuestionFilter">重置</button>
         </div>
+        <p class="tip">题库会持续收录模考错题导入题与 AI 同知识点变式题，可像普通题目一样筛选练习。</p>
 
         <!-- 练习结果 -->
         <section v-if="sessionAnswers.length" class="session">
@@ -446,6 +467,7 @@ onMounted(() => {
               <span class="tag">{{ q.chapter }}</span>
               <span class="tag point">{{ q.knowledgePoint }}</span>
               <span class="tag difficulty">{{ q.difficulty }}</span>
+              <span v-if="q.source && q.source !== 'BANK'" :class="['tag', sourceClass(q.source)]">{{ sourceText(q.source) }}</span>
               <span v-if="q.wrong" class="tag wrong-tag">错题本</span>
             </div>
             <p class="question-text">{{ q.questionText }}</p>
@@ -579,7 +601,7 @@ onMounted(() => {
             </label>
             <button class="primary" type="button" @click="startDaily">开始今日训练</button>
           </div>
-          <p class="tip">系统按你的设置随机抽题，逐题作答、即时判题并展示解析，答错自动进入错题本，最后生成本轮成绩。</p>
+          <p class="tip">系统按你的设置组卷：一部分来自你的模考错题（不足时用日常错题补齐），一部分由 AI 围绕这些错题生成同知识点变式题，剩余从题库补齐；答错自动进入错题本。</p>
         </div>
 
         <template v-else-if="!daily.finished">
@@ -594,6 +616,8 @@ onMounted(() => {
               <span class="tag">{{ dailyCurrent.chapter }}</span>
               <span class="tag point">{{ dailyCurrent.knowledgePoint }}</span>
               <span class="tag difficulty">{{ dailyCurrent.difficulty }}</span>
+              <span v-if="dailyMulti" class="tag">多选题 · 可多选</span>
+              <span v-if="dailyCurrent.source && dailyCurrent.source !== 'BANK'" :class="['tag', sourceClass(dailyCurrent.source)]">{{ sourceText(dailyCurrent.source) }}</span>
             </div>
             <p class="question-text">{{ dailyCurrent.questionText }}</p>
             <div class="option-list">
@@ -601,13 +625,13 @@ onMounted(() => {
                 v-for="opt in dailyCurrent.options"
                 :key="opt.key"
                 :class="['option', {
-                  selected: dailyAnswer === opt.key,
-                  right: dailyResult && dailyResult.correctAnswer === opt.key,
-                  mine: dailyResult && !dailyResult.correct && dailyResult.userAnswer === opt.key
+                  selected: answerKeys(dailyAnswer).includes(opt.key),
+                  right: dailyResult && answerKeys(dailyResult.correctAnswer).includes(opt.key),
+                  mine: dailyResult && !dailyResult.correct && answerKeys(dailyResult.userAnswer).includes(opt.key)
                 }]"
                 type="button"
                 :disabled="!!dailyResult"
-                @click="dailyAnswer = opt.key"
+                @click="dailyAnswer = toggleKeys(dailyAnswer, opt.key, dailyMulti)"
               >
                 <span class="opt-key">{{ opt.key }}</span>
                 <span class="opt-text">{{ opt.text }}</span>
@@ -668,6 +692,7 @@ onMounted(() => {
           <span class="tag">{{ current.chapter }}</span>
           <span class="tag point">{{ current.knowledgePoint }}</span>
           <span class="tag difficulty">{{ current.difficulty }}</span>
+          <span v-if="currentMulti" class="tag">多选题 · 可多选</span>
           <button class="close" type="button" @click="closeQuestion">×</button>
         </div>
         <h2 class="modal-title">{{ current.questionText }}</h2>
@@ -676,13 +701,13 @@ onMounted(() => {
             v-for="opt in current.options"
             :key="opt.key"
             :class="['option', {
-              selected: selectedAnswer === opt.key,
-              right: answerResult && answerResult.correctAnswer === opt.key,
-              mine: answerResult && !answerResult.correct && answerResult.userAnswer === opt.key
+              selected: answerKeys(selectedAnswer).includes(opt.key),
+              right: answerResult && answerKeys(answerResult.correctAnswer).includes(opt.key),
+              mine: answerResult && !answerResult.correct && answerKeys(answerResult.userAnswer).includes(opt.key)
             }]"
             type="button"
             :disabled="!!answerResult"
-            @click="selectedAnswer = opt.key"
+            @click="selectedAnswer = toggleKeys(selectedAnswer, opt.key, currentMulti)"
           >
             <span class="opt-key">{{ opt.key }}</span>
             <span class="opt-text">{{ opt.text }}</span>
@@ -722,7 +747,7 @@ onMounted(() => {
           <div
             v-for="opt in wrongDetail.options"
             :key="opt.key"
-            :class="['option', { right: opt.key === wrongDetail.refAnswer, mine: opt.key === wrongDetail.lastUserAnswer && opt.key !== wrongDetail.refAnswer }]"
+            :class="['option', { right: answerKeys(wrongDetail.refAnswer).includes(opt.key), mine: answerKeys(wrongDetail.lastUserAnswer).includes(opt.key) && !answerKeys(wrongDetail.refAnswer).includes(opt.key) }]"
           >
             <span class="opt-key">{{ opt.key }}</span>
             <span class="opt-text">{{ opt.text }}</span>
@@ -771,7 +796,7 @@ onMounted(() => {
             <div
               v-for="opt in recordDetail.options"
               :key="opt.key"
-              :class="['option', { right: opt.key === recordDetail.correctAnswer, mine: opt.key === recordDetail.userAnswer && opt.key !== recordDetail.correctAnswer }]"
+              :class="['option', { right: answerKeys(recordDetail.correctAnswer).includes(opt.key), mine: answerKeys(recordDetail.userAnswer).includes(opt.key) && !answerKeys(recordDetail.correctAnswer).includes(opt.key) }]"
             >
               <span class="opt-key">{{ opt.key }}</span>
               <span class="opt-text">{{ opt.text }}</span>
@@ -795,7 +820,7 @@ onMounted(() => {
     <div v-if="special" class="overlay" @click.self="closeSimilar">
       <div class="modal">
         <div class="tags">
-          <span class="tag point">同知识点专项练习</span>
+          <span class="tag point">AI 同知识点专项练习</span>
           <button class="close" type="button" @click="closeSimilar">×</button>
         </div>
         <p v-if="special.loading" class="empty">查找同类题…</p>
@@ -806,6 +831,7 @@ onMounted(() => {
               <span class="tag subject">{{ q.examSubject }}</span>
               <span class="tag point">{{ q.knowledgePoint }}</span>
               <span class="tag difficulty">{{ q.difficulty }}</span>
+              <span v-if="q.source" :class="['tag', sourceClass(q.source)]">{{ sourceText(q.source) }}</span>
             </div>
             <p class="question-text">{{ q.questionText }}</p>
             <button class="primary small" type="button" @click="closeSimilar(); openQuestion(q)">开始练习</button>
@@ -854,6 +880,7 @@ onMounted(() => {
 .tag.point { background: var(--color-success-soft); color: var(--color-success); }
 .tag.difficulty { background: var(--color-warning-soft); color: var(--color-warning); }
 .tag.wrong-tag { background: var(--color-danger-soft); color: var(--color-danger); }
+.tag.ai-tag { background: var(--brand-50); color: var(--brand-700); }
 .tag.mastery.mastered { background: var(--color-success-soft); color: var(--color-success); }
 .tag.mastery.unmastered { background: var(--color-danger-soft); color: var(--color-danger); }
 .question-text { margin: 0; font-size: 14px; line-height: 1.7; flex: 1; }

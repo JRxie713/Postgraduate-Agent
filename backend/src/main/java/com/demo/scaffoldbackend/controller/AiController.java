@@ -38,6 +38,7 @@ import com.demo.scaffoldbackend.vo.TodayGuideVO;
 import com.demo.scaffoldbackend.vo.UserProfileVO;
 import com.demo.scaffoldbackend.vo.WeakPointVO;
 import com.demo.scaffoldbackend.vo.WeeklyReportVO;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -70,13 +71,13 @@ public class AiController {
 
     /** 提交入学诊断并生成画像 */
     @PostMapping("/diagnose/submit")
-    public Result<UserProfileVO> submitDiagnose(@RequestBody AiDiagnoseSubmitDTO aiDiagnoseSubmitDTO) {
+    public Result<UserProfileVO> submitDiagnose(@Valid @RequestBody AiDiagnoseSubmitDTO aiDiagnoseSubmitDTO) {
         return null;
     }
 
     /** 重算备考画像 */
     @PostMapping("/profile/refresh")
-    public Result<UserProfileVO> refreshProfile(@RequestBody ProfileRefreshDTO profileRefreshDTO) {
+    public Result<UserProfileVO> refreshProfile(@Valid @RequestBody ProfileRefreshDTO profileRefreshDTO) {
         return null;
     }
 
@@ -92,13 +93,13 @@ public class AiController {
 
     /** AI 生成学习计划（SSE） */
     @PostMapping("/plan/generate")
-    public SseEmitter generatePlan(@RequestBody AiPlanGenerateDTO aiPlanGenerateDTO) {
+    public SseEmitter generatePlan(@Valid @RequestBody AiPlanGenerateDTO aiPlanGenerateDTO) {
         return null;
     }
 
     /** 计划自适应调整 */
     @PostMapping("/plan/adjust")
-    public Result<PlanAdjustVO> adjustPlan(@RequestBody PlanAdjustDTO planAdjustDTO) {
+    public Result<PlanAdjustVO> adjustPlan(@Valid @RequestBody PlanAdjustDTO planAdjustDTO) {
         return null;
     }
 
@@ -111,7 +112,7 @@ public class AiController {
 
     /** 任务学习指引（SSE） */
     @PostMapping("/task/explain")
-    public SseEmitter explainTask(@RequestBody TaskExplainDTO taskExplainDTO) {
+    public SseEmitter explainTask(@Valid @RequestBody TaskExplainDTO taskExplainDTO) {
         return null;
     }
 
@@ -119,13 +120,13 @@ public class AiController {
 
     /** 发起 AI 答疑（SSE） */
     @PostMapping("/qa/ask")
-    public SseEmitter qaAsk(@RequestBody AiQaDTO aiQaDTO) {
+    public SseEmitter qaAsk(@Valid @RequestBody AiQaDTO aiQaDTO) {
         return null;
     }
 
     /** 多轮追问（SSE） */
     @PostMapping("/qa/followup")
-    public SseEmitter qaFollowup(@RequestBody AiQaDTO aiQaDTO) {
+    public SseEmitter qaFollowup(@Valid @RequestBody AiQaDTO aiQaDTO) {
         return null;
     }
 
@@ -138,13 +139,13 @@ public class AiController {
 
     /** 会话总结（SSE） */
     @PostMapping("/qa/summary")
-    public SseEmitter qaSummary(@RequestBody AiQaDTO aiQaDTO) {
+    public SseEmitter qaSummary(@Valid @RequestBody AiQaDTO aiQaDTO) {
         return null;
     }
 
     /** 拍照答疑 */
     @PostMapping("/qa/ocr")
-    public Result<ConsultationVO> qaOcr(@RequestBody AiQaDTO aiQaDTO) {
+    public Result<ConsultationVO> qaOcr(@Valid @RequestBody AiQaDTO aiQaDTO) {
         return null;
     }
 
@@ -152,25 +153,25 @@ public class AiController {
 
     /** 智能组卷 */
     @PostMapping("/paper/generate")
-    public Result<AiPaperVO> generatePaper(@RequestBody AiPaperGenerateDTO aiPaperGenerateDTO) {
+    public Result<AiPaperVO> generatePaper(@Valid @RequestBody AiPaperGenerateDTO aiPaperGenerateDTO) {
         return null;
     }
 
     /** 自适应出题 */
     @PostMapping("/paper/adaptive")
-    public Result<ExamQuestionVO> adaptiveQuestion(@RequestBody AdaptiveQuestionDTO adaptiveQuestionDTO) {
+    public Result<ExamQuestionVO> adaptiveQuestion(@Valid @RequestBody AdaptiveQuestionDTO adaptiveQuestionDTO) {
         return null;
     }
 
     /** 薄弱点专项卷 */
     @PostMapping("/paper/weak")
-    public Result<AiPaperVO> weakPaper(@RequestBody WeakPaperDTO weakPaperDTO) {
+    public Result<AiPaperVO> weakPaper(@Valid @RequestBody WeakPaperDTO weakPaperDTO) {
         return null;
     }
 
     /** 主观题 AI 批改 */
     @PostMapping("/practice/grade")
-    public Result<AiGradeVO> gradePractice(@RequestBody AiGradeDTO aiGradeDTO) {
+    public Result<AiGradeVO> gradePractice(@Valid @RequestBody AiGradeDTO aiGradeDTO) {
         return null;
     }
 
@@ -178,7 +179,7 @@ public class AiController {
 
     /** 错题归因分析（SSE） */
     @PostMapping("/wrong/analyze")
-    public SseEmitter analyzeWrong(@RequestBody WrongAnalyzeDTO wrongAnalyzeDTO) {
+    public SseEmitter analyzeWrong(@Valid @RequestBody WrongAnalyzeDTO wrongAnalyzeDTO) {
         return null;
     }
 
@@ -208,7 +209,7 @@ public class AiController {
 
     /** 模考后能力诊断（SSE） */
     @PostMapping("/diagnose/score")
-    public SseEmitter diagnoseScore(@RequestBody ScoreDiagnoseDTO scoreDiagnoseDTO) {
+    public SseEmitter diagnoseScore(@Valid @RequestBody ScoreDiagnoseDTO scoreDiagnoseDTO) {
         return null;
     }
 
@@ -229,13 +230,13 @@ public class AiController {
 
     /** 冲稳保择校推荐 */
     @PostMapping("/school/recommend")
-    public Result<List<SchoolRecommendVO>> recommendSchool(@RequestBody SchoolQueryDTO schoolQueryDTO) {
+    public Result<List<SchoolRecommendVO>> recommendSchool(@Valid @RequestBody SchoolQueryDTO schoolQueryDTO) {
         return null;
     }
 
     /** 院校对比 */
     @PostMapping("/school/compare")
-    public Result<List<SchoolMajorVO>> compareSchool(@RequestBody SchoolQueryDTO schoolQueryDTO) {
+    public Result<List<SchoolMajorVO>> compareSchool(@Valid @RequestBody SchoolQueryDTO schoolQueryDTO) {
         return null;
     }
 
@@ -243,13 +244,13 @@ public class AiController {
 
     /** 开启模拟面试（SSE） */
     @PostMapping("/interview/start")
-    public SseEmitter startInterview(@RequestBody InterviewDTO interviewDTO) {
+    public SseEmitter startInterview(@Valid @RequestBody InterviewDTO interviewDTO) {
         return null;
     }
 
     /** 提交作答并评分 */
     @PostMapping("/interview/answer")
-    public Result<InterviewRecordVO> answerInterview(@RequestBody InterviewDTO interviewDTO) {
+    public Result<InterviewRecordVO> answerInterview(@Valid @RequestBody InterviewDTO interviewDTO) {
         return null;
     }
 
@@ -264,7 +265,7 @@ public class AiController {
 
     /** 陪学对话与情绪疏导（SSE） */
     @PostMapping("/mentor/chat")
-    public SseEmitter mentorChat(@RequestBody MentorChatDTO mentorChatDTO) {
+    public SseEmitter mentorChat(@Valid @RequestBody MentorChatDTO mentorChatDTO) {
         return null;
     }
 
@@ -287,7 +288,7 @@ public class AiController {
 
     /** 全局语义检索 */
     @PostMapping("/search")
-    public Result<AiSearchVO> search(@RequestBody AiSearchDTO aiSearchDTO) {
+    public Result<AiSearchVO> search(@Valid @RequestBody AiSearchDTO aiSearchDTO) {
         return null;
     }
 

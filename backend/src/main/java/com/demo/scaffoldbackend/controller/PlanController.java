@@ -14,6 +14,7 @@ import com.demo.scaffoldbackend.mapper.StudyPlanMapper;
 import com.demo.scaffoldbackend.mapper.UserMapper;
 import com.demo.scaffoldbackend.vo.PlanTaskVO;
 import com.demo.scaffoldbackend.vo.StudyPlanVO;
+import jakarta.validation.Valid;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -67,7 +68,7 @@ public class PlanController {
 
     /** 新建学习计划 */
     @PostMapping
-    public Result<StudyPlanVO> create(@RequestBody StudyPlanDTO dto) {
+    public Result<StudyPlanVO> create(@Valid @RequestBody StudyPlanDTO dto) {
         if (dto == null || isBlank(dto.getPlanCycle())) {
             throw new BusinessException(400, "请选择计划周期");
         }
@@ -95,7 +96,7 @@ public class PlanController {
 
     /** 给计划添加任务 */
     @PostMapping("/task")
-    public Result<PlanTaskVO> createTask(@RequestBody PlanTaskDTO dto) {
+    public Result<PlanTaskVO> createTask(@Valid @RequestBody PlanTaskDTO dto) {
         if (dto == null || dto.getPlanId() == null) {
             throw new BusinessException(400, "请选择所属计划");
         }
@@ -120,7 +121,7 @@ public class PlanController {
 
     /** 勾选 / 取消勾选任务完成 */
     @PutMapping("/task/{id}/status")
-    public Result<PlanTaskVO> updateTaskStatus(@PathVariable Integer id, @RequestBody PlanTaskStatusDTO dto) {
+    public Result<PlanTaskVO> updateTaskStatus(@PathVariable Integer id, @Valid @RequestBody PlanTaskStatusDTO dto) {
         PlanTask task = taskMapper.selectById(id);
         if (task == null) {
             throw new BusinessException(404, "任务不存在");

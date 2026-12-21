@@ -27,7 +27,7 @@ RUN chmod +x mvnw && ./mvnw -B -ntp -q dependency:go-offline || true
 COPY backend/src                          ./src
 COPY backend/config                       ./config
 
-RUN ./mvnw -B -ntp -DskipTests clean package
+RUN ./mvnw -B -ntp -Dmaven.test.skip=true clean package
 
 RUN mkdir -p /out && cp target/*.jar /out/app.jar
 

@@ -7,6 +7,8 @@
 #
 # 无 build、无本地文件挂载，镜像内已内嵌所有配置
 # ============================================================
+# 固定项目名：避免在中文/特殊字符目录下执行时报 project name must not be empty
+name: postgraduate-agent
 
 services:
   # ---------- MySQL ----------
@@ -107,6 +109,28 @@ services:
       start_period: 30s
     networks: [app-net]
 
+  # ---------- Canal（MySQL binlog → ES 增量同步）----------
+  canal-server:
+    image: canal/canal-server:v1.1.8
+    container_name: canal-server
+    restart: unless-stopped
+    depends_on:
+      mysql: { condition: service_healthy }
+    environment:
+      TZ: Asia/Shanghai
+      canal.instance.master.address: mysql:3306
+      canal.instance.dbUsername: canal
+      canal.instance.dbPassword: canal123456
+      canal.instance.connectionCharset: UTF-8
+      # 只订阅 kaoyan 库（YAML 双引号中的 \\ 解析为单个反斜杠）
+      canal.instance.filter.regex: "kaoyan\\..*"
+      canal.instance.filter.black.regex: ""
+    ports:
+      - "11111:11111"
+    volumes:
+      - canal_logs:/home/admin/canal-server/logs
+    networks: [app-net]
+
   # ---------- Backend × 2 ----------
   backend_1:
     image: pa-backend:latest
@@ -129,9 +153,13 @@ services:
       JWT_SECRET: docker-compose-jwt-secret-please-change-this-32bytes-min
       SECURITY_CONFIG_KEY: docker-compose-security-config-key-please-change-this-32bytes-min
       ES_URIS: http://elasticsearch:9200
-      CANAL_ENABLED: "false"
-      MAIL_USERNAME: ""
-      MAIL_AUTH_CODE: ""
+      CANAL_ENABLED: "true"
+      CANAL_SERVER: canal-server:11111
+      CANAL_DESTINATION: example
+      CANAL_USERNAME: canal
+      CANAL_PASSWORD: canal123456
+      MAIL_USERNAME: 3305534250@qq.com
+      MAIL_AUTH_CODE: vkmejjllywzgcihh
       # DEEPSEEK 三个配置由镜像内置 ENV 提供（构建时通过 --build-arg 打进镜像）
       # 不在 compose 里重复写，避免覆盖；对方 load 后自动有 key
       CHAT_STORAGE_TYPE: local
@@ -175,9 +203,13 @@ services:
       JWT_SECRET: docker-compose-jwt-secret-please-change-this-32bytes-min
       SECURITY_CONFIG_KEY: docker-compose-security-config-key-please-change-this-32bytes-min
       ES_URIS: http://elasticsearch:9200
-      CANAL_ENABLED: "false"
-      MAIL_USERNAME: ""
-      MAIL_AUTH_CODE: ""
+      CANAL_ENABLED: "true"
+      CANAL_SERVER: canal-server:11111
+      CANAL_DESTINATION: example
+      CANAL_USERNAME: canal
+      CANAL_PASSWORD: canal123456
+      MAIL_USERNAME: 3305534250@qq.com
+      MAIL_AUTH_CODE: vkmejjllywzgcihh
       # DEEPSEEK 由镜像 ENV 提供
       CHAT_STORAGE_TYPE: local
       CHAT_STORAGE_LOCAL_DIR: /data/chat-files
@@ -223,6 +255,7 @@ volumes:
   es_data:
   chat_files:
   chat_chunks:
+  canal_logs:
 
 networks:
   app-net:

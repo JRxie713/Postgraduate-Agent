@@ -11,6 +11,7 @@ import com.demo.scaffoldbackend.mock.vo.MockHistoryVO;
 import com.demo.scaffoldbackend.mock.vo.MockPaperVO;
 import com.demo.scaffoldbackend.mock.vo.MockReportVO;
 import com.demo.scaffoldbackend.mock.vo.MockSubjectiveUploadVO;
+import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -53,13 +54,13 @@ public class MockExamModuleController {
 
     /** 开始考试：生成考试记录与开始/截止时间；进行中记录优先续考，到期记录进入结算 */
     @PostMapping("/exams/start")
-    public Result<MockExamStartVO> start(@RequestBody MockStartDTO dto) {
+    public Result<MockExamStartVO> start(@Valid @RequestBody MockStartDTO dto) {
         return Result.success(mockExamService.start(dto, MockAuthUtil.currentUserId()));
     }
 
     /** 自动保存答案 */
     @PutMapping("/exams/{id}/answers")
-    public Result<MockAnswerSaveVO> saveAnswer(@PathVariable Integer id, @RequestBody MockAnswerDTO dto) {
+    public Result<MockAnswerSaveVO> saveAnswer(@PathVariable Integer id, @Valid @RequestBody MockAnswerDTO dto) {
         return Result.success(mockExamService.saveAnswer(id, dto, MockAuthUtil.currentUserId()));
     }
 

@@ -9,6 +9,7 @@ import com.demo.scaffoldbackend.dto.PolicyNoticeDTO;
 import com.demo.scaffoldbackend.entity.PolicyNotice;
 import com.demo.scaffoldbackend.mapper.PolicyNoticeMapper;
 import com.demo.scaffoldbackend.vo.PolicyNoticeVO;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -85,7 +86,7 @@ public class PolicyController {
     /** 新增政策通知（需要 policy:create 权限） */
     @PreAuthorize("hasAuthority('policy:create')")
     @PostMapping
-    public Result<PolicyNoticeVO> create(@RequestBody PolicyNoticeDTO dto) {
+    public Result<PolicyNoticeVO> create(@Valid @RequestBody PolicyNoticeDTO dto) {
         if (dto == null || dto.getTitle() == null || dto.getTitle().isBlank()) {
             throw new BusinessException(400, "通知标题不能为空");
         }
@@ -104,7 +105,7 @@ public class PolicyController {
     /** 更新政策通知（需要 policy:update 权限） */
     @PreAuthorize("hasAuthority('policy:update')")
     @PutMapping("/{id}")
-    public Result<PolicyNoticeVO> update(@PathVariable Integer id, @RequestBody PolicyNoticeDTO dto) {
+    public Result<PolicyNoticeVO> update(@PathVariable Integer id, @Valid @RequestBody PolicyNoticeDTO dto) {
         PolicyNotice notice = policyNoticeMapper.selectById(id);
         if (notice == null) {
             throw new BusinessException(404, "通知不存在");

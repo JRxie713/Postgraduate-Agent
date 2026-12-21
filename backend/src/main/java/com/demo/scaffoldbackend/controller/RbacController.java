@@ -7,6 +7,7 @@ import com.demo.scaffoldbackend.service.RbacService;
 import com.demo.scaffoldbackend.vo.MyPermissionsVO;
 import com.demo.scaffoldbackend.vo.PermissionModuleVO;
 import com.demo.scaffoldbackend.vo.RbacGroupVO;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -57,14 +58,14 @@ public class RbacController {
     /** 新建权限组 */
     @PreAuthorize("hasAuthority('rbac:manage')")
     @PostMapping("/groups")
-    public Result<RbacGroupVO> create(@RequestBody RbacGroupDTO dto) {
+    public Result<RbacGroupVO> create(@Valid @RequestBody RbacGroupDTO dto) {
         return Result.success(rbacService.saveGroup(dto, null));
     }
 
     /** 修改权限组（含重新勾选权限点） */
     @PreAuthorize("hasAuthority('rbac:manage')")
     @PutMapping("/groups/{id}")
-    public Result<RbacGroupVO> update(@PathVariable Integer id, @RequestBody RbacGroupDTO dto) {
+    public Result<RbacGroupVO> update(@PathVariable Integer id, @Valid @RequestBody RbacGroupDTO dto) {
         return Result.success(rbacService.saveGroup(dto, id));
     }
 
@@ -86,7 +87,7 @@ public class RbacController {
     /** 给用户分配权限组（全量覆盖） */
     @PreAuthorize("hasAuthority('rbac:manage')")
     @PutMapping("/users/{userId}/groups")
-    public Result<Boolean> saveUserGroups(@PathVariable Integer userId, @RequestBody UserGroupDTO dto) {
+    public Result<Boolean> saveUserGroups(@PathVariable Integer userId, @Valid @RequestBody UserGroupDTO dto) {
         rbacService.saveUserGroups(userId, dto == null ? null : dto.getGroupIds());
         return Result.success(true);
     }

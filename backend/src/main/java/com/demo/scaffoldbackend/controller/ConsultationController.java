@@ -4,6 +4,7 @@ import com.demo.scaffoldbackend.common.result.PageResult;
 import com.demo.scaffoldbackend.common.result.Result;
 import com.demo.scaffoldbackend.dto.ConsultationDTO;
 import com.demo.scaffoldbackend.vo.ConsultationVO;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,7 +26,7 @@ public class ConsultationController {
 
     /** 发起提问 */
     @PostMapping("/ask")
-    public Result<ConsultationVO> ask(@RequestBody ConsultationDTO consultationDTO) {
+    public Result<ConsultationVO> ask(@Valid @RequestBody ConsultationDTO consultationDTO) {
         return null;
     }
 
@@ -56,7 +57,7 @@ public class ConsultationController {
 
     /** 更新答疑记录 */
     @PutMapping("/{id}")
-    public Result<ConsultationVO> update(@PathVariable Integer id, @RequestBody ConsultationDTO consultationDTO) {
+    public Result<ConsultationVO> update(@PathVariable Integer id, @Valid @RequestBody ConsultationDTO consultationDTO) {
         return null;
     }
 

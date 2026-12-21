@@ -42,4 +42,7 @@ public class PracticeQuestionVO {
 
     /** 当前用户是否已在错题本中 */
     private Boolean wrong;
+
+    /** 题目来源：BANK 题库 / MOCK_WRONG 模考错题 / WRONG_BOOK 日常错题 / AI 变式 */
+    private String source;
 }

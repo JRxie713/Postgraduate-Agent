@@ -7,6 +7,7 @@ import com.demo.scaffoldbackend.mock.service.MockPaperImportService;
 import com.demo.scaffoldbackend.mock.vo.MockPaperAdminVO;
 import com.demo.scaffoldbackend.mock.vo.MockPaperDetailVO;
 import com.demo.scaffoldbackend.mock.vo.MockPaperImportVO;
+import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -55,7 +56,7 @@ public class MockPaperAdminController {
 
     /** 新建试卷：默认 DRAFT，不进入学生端列表 */
     @PostMapping
-    public Result<MockPaperDetailVO> create(@RequestBody MockPaperSaveDTO dto) {
+    public Result<MockPaperDetailVO> create(@Valid @RequestBody MockPaperSaveDTO dto) {
         return Result.success(adminService.create(dto));
     }
 
@@ -67,7 +68,7 @@ public class MockPaperAdminController {
 
     /** 编辑试卷与题目；已有模考记录的试卷不允许改题 */
     @PutMapping("/{id}")
-    public Result<MockPaperDetailVO> update(@PathVariable Integer id, @RequestBody MockPaperSaveDTO dto) {
+    public Result<MockPaperDetailVO> update(@PathVariable Integer id, @Valid @RequestBody MockPaperSaveDTO dto) {
         return Result.success(adminService.update(id, dto));
     }
 

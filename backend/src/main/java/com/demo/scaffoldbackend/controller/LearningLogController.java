@@ -5,6 +5,7 @@ import com.demo.scaffoldbackend.common.result.Result;
 import com.demo.scaffoldbackend.dto.LearningLogDTO;
 import com.demo.scaffoldbackend.service.LearningLogService;
 import com.demo.scaffoldbackend.vo.LearningLogVO;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -38,7 +39,7 @@ public class LearningLogController {
 
     /** 打卡：同一用户同一天重复打卡时更新原记录 */
     @PostMapping("/check-in")
-    public Result<LearningLogVO> checkIn(@RequestBody LearningLogDTO logDTO) {
+    public Result<LearningLogVO> checkIn(@Valid @RequestBody LearningLogDTO logDTO) {
         return Result.success(learningLogService.checkIn(logDTO));
     }
 
@@ -59,7 +60,7 @@ public class LearningLogController {
     /** 更新学习日志 */
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('checkin:manage')")
-    public Result<LearningLogVO> update(@PathVariable Integer id, @RequestBody LearningLogDTO logDTO) {
+    public Result<LearningLogVO> update(@PathVariable Integer id, @Valid @RequestBody LearningLogDTO logDTO) {
         return Result.success(learningLogService.updateLog(id, logDTO));
     }
 

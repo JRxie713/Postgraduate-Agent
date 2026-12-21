@@ -133,15 +133,17 @@ public class PracticeQuestionSupport {
         return value == null ? "" : value.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
     }
 
-    /** 仅把 A-D 这类纯选项字母视为选项键，避免把英文单词误判为键 */
+    /** 仅把 A-H 这类纯选项字母视为选项键，避免把英文单词误判为键 */
     private String letterKeys(String value) {
         if (value == null || value.isEmpty()) {
             return "";
         }
-        if (!value.matches("[A-H]+")) {
+        // 先去掉逗号、顿号、空格等分隔符，兼容 "B,D" / "B、D" / "BD" 三种多选答案写法
+        String letters = value.replaceAll("[^A-Za-z]", "");
+        if (letters.isEmpty() || !letters.matches("[A-Ha-h]+")) {
             return "";
         }
-        char[] chars = value.toCharArray();
+        char[] chars = letters.toCharArray();
         java.util.Arrays.sort(chars);
         return new String(chars);
     }

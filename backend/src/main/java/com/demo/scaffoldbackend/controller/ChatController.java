@@ -21,6 +21,7 @@ import com.demo.scaffoldbackend.vo.ChatMessageVO;
 import com.demo.scaffoldbackend.vo.ChatReadVO;
 import com.demo.scaffoldbackend.vo.ChatSessionVO;
 import com.demo.scaffoldbackend.vo.ChatWsTicketVO;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -80,14 +81,14 @@ public class ChatController {
 
     @PostMapping("/sessions/private")
     public Result<ChatSessionVO> privateSession(Authentication authentication,
-                                                @RequestBody ChatPrivateSessionDTO dto) {
+                                                @Valid @RequestBody ChatPrivateSessionDTO dto) {
         return Result.success(chatService.createPrivateSession(currentUserId(authentication), dto.getPeerId()));
     }
 
     @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/sessions/group")
     public Result<ChatSessionVO> groupSession(Authentication authentication,
-                                              @RequestBody ChatGroupSessionDTO dto) {
+                                              @Valid @RequestBody ChatGroupSessionDTO dto) {
         return Result.success(chatService.createGroupSession(currentUserId(authentication), dto));
     }
 
@@ -104,7 +105,7 @@ public class ChatController {
     @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/sessions/{sessionId}/members")
     public Result<Boolean> addMembers(Authentication authentication, @PathVariable Long sessionId,
-                                      @RequestBody ChatAddMembersDTO dto) {
+                                      @Valid @RequestBody ChatAddMembersDTO dto) {
         chatService.addMembers(currentUserId(authentication), sessionId, dto.getMemberIds());
         return Result.success(true);
     }
@@ -121,7 +122,7 @@ public class ChatController {
 
     @PostMapping("/sessions/{sessionId}/read")
     public Result<ChatReadVO> read(Authentication authentication, @PathVariable Long sessionId,
-                                   @RequestBody ChatReadDTO dto) {
+                                   @Valid @RequestBody ChatReadDTO dto) {
         return Result.success(chatService.markRead(currentUserId(authentication), sessionId, dto.getLastReadMsgId()));
     }
 
@@ -157,7 +158,7 @@ public class ChatController {
     @PreAuthorize("hasAuthority('chat:manage')")
     @PostMapping("/files/chunk/check")
     public Result<ChatChunkCheckVO> chunkCheck(Authentication authentication,
-                                               @RequestBody ChatChunkCheckDTO dto) {
+                                               @Valid @RequestBody ChatChunkCheckDTO dto) {
         return Result.success(chatChunkService.check(currentUserId(authentication), dto));
     }
 

@@ -10,6 +10,7 @@ import com.demo.scaffoldbackend.vo.PracticeOptionsVO;
 import com.demo.scaffoldbackend.vo.PracticeQuestionVO;
 import com.demo.scaffoldbackend.vo.PracticeRecordVO;
 import com.demo.scaffoldbackend.vo.PracticeSummaryVO;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -56,7 +57,7 @@ public class PracticeController {
 
     /** 提交客观题答案，返回判题结果、正确答案与解析 */
     @PostMapping("/answers")
-    public Result<PracticeAnswerResultVO> submitAnswer(@RequestBody PracticeAnswerDTO dto) {
+    public Result<PracticeAnswerResultVO> submitAnswer(@Valid @RequestBody PracticeAnswerDTO dto) {
         return Result.success(practiceService.submitAnswer(currentUserId(), dto));
     }
 

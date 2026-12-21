@@ -1,5 +1,7 @@
 package com.demo.scaffoldbackend.entity;
 
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -10,7 +12,8 @@ import java.time.LocalDateTime;
 @Data
 public class WrongQuestion {
 
-    /** 主键 */
+    /** 主键（数据库 int 自增，避免雪花ID溢出 int 列） */
+    @TableId(type = IdType.AUTO)
     private Integer id;
 
     /** 用户ID */

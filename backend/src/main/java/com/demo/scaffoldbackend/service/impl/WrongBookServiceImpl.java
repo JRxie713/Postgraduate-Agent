@@ -61,8 +61,8 @@ public class WrongBookServiceImpl implements WrongBookService {
 
         if (hasText(examSubject) || hasText(knowledgePoint)) {
             LambdaQueryWrapper<ExamQuestion> questionWrapper = Wrappers.<ExamQuestion>lambdaQuery()
-                    .eq(hasText(examSubject), ExamQuestion::getExamSubject, examSubject.trim())
-                    .eq(hasText(knowledgePoint), ExamQuestion::getKnowledgePoint, knowledgePoint.trim());
+                    .eq(hasText(examSubject), ExamQuestion::getExamSubject, trimOrNull(examSubject))
+                    .eq(hasText(knowledgePoint), ExamQuestion::getKnowledgePoint, trimOrNull(knowledgePoint));
             List<Integer> questionIds = examQuestionMapper.selectList(questionWrapper).stream()
                     .map(ExamQuestion::getId).toList();
             if (questionIds.isEmpty()) {
@@ -186,5 +186,10 @@ public class WrongBookServiceImpl implements WrongBookService {
 
     private boolean hasText(String value) {
         return value != null && !value.isBlank();
+    }
+
+    /** 条件查询参数：为空时返回 null，避免在条件不生效时仍对 null 调用 trim() */
+    private String trimOrNull(String value) {
+        return value == null ? null : value.trim();
     }
 }

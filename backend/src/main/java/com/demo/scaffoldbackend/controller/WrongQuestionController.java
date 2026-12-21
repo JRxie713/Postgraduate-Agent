@@ -6,6 +6,7 @@ import com.demo.scaffoldbackend.common.result.Result;
 import com.demo.scaffoldbackend.dto.WrongMasteryDTO;
 import com.demo.scaffoldbackend.service.WrongBookService;
 import com.demo.scaffoldbackend.vo.WrongBookQuestionVO;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,7 +51,7 @@ public class WrongQuestionController {
     /** 标记已掌握 / 仍不会 */
     @PutMapping("/{id}/mastery")
     public Result<WrongBookQuestionVO> updateMastery(@PathVariable Integer id,
-                                                     @RequestBody WrongMasteryDTO dto) {
+                                                     @Valid @RequestBody WrongMasteryDTO dto) {
         return Result.success(wrongBookService.updateMastery(currentUserId(), id,
                 dto == null ? null : dto.getMasteryLevel()));
     }

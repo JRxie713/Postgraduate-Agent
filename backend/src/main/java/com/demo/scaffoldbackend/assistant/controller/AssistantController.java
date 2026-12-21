@@ -56,7 +56,7 @@ public class AssistantController {
     @PostMapping("/sessions")
     public Result<AssistantSessionVO> createSession(
         Authentication a,
-        @RequestBody AssistantSessionDTO dto
+        @Valid @RequestBody AssistantSessionDTO dto
     ) {
         return Result.success(assistantService.createSession(userId(a), dto));
     }
@@ -65,7 +65,7 @@ public class AssistantController {
     public Result<AssistantSessionVO> renameSession(
         Authentication a,
         @PathVariable Long id,
-        @RequestBody AssistantSessionDTO dto
+        @Valid @RequestBody AssistantSessionDTO dto
     ) {
         return Result.success(assistantService.renameSession(userId(a), id, dto));
     }

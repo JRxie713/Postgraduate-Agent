@@ -11,9 +11,18 @@ import com.demo.scaffoldbackend.entity.PracticeRecord;
 import com.demo.scaffoldbackend.entity.QuestionContent;
 import com.demo.scaffoldbackend.entity.WrongQuestion;
 import com.demo.scaffoldbackend.mapper.ExamQuestionMapper;
+import com.demo.scaffoldbackend.mapper.MockAnswerRecordMapper;
+import com.demo.scaffoldbackend.mapper.MockExamRecordMapper;
+import com.demo.scaffoldbackend.mapper.MockPaperMapper;
+import com.demo.scaffoldbackend.mapper.MockQuestionSnapshotMapper;
 import com.demo.scaffoldbackend.mapper.PracticeRecordMapper;
 import com.demo.scaffoldbackend.mapper.QuestionContentMapper;
 import com.demo.scaffoldbackend.mapper.WrongQuestionMapper;
+import com.demo.scaffoldbackend.mock.entity.MockAnswerRecord;
+import com.demo.scaffoldbackend.mock.entity.MockExamRecord;
+import com.demo.scaffoldbackend.mock.entity.MockPaper;
+import com.demo.scaffoldbackend.mock.entity.MockQuestionSnapshot;
+import com.demo.scaffoldbackend.service.PracticeAiGenerator;
 import com.demo.scaffoldbackend.service.PracticeQuestionSupport;
 import com.demo.scaffoldbackend.service.PracticeService;
 import com.demo.scaffoldbackend.vo.PracticeAnswerResultVO;
@@ -34,13 +43,19 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 刷题训练服务实现
@@ -52,14 +67,33 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PracticeServiceImpl implements PracticeService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PracticeServiceImpl.class);
+
     private static final String MASTERY_MASTERED = "MASTERED";
     private static final String MASTERY_UNMASTERED = "UNMASTERED";
+
+    /** 题目来源：题库原有 / 模考错题 / 日常错题 / AI 同知识点变式 */
+    private static final String SOURCE_BANK = "BANK";
+    private static final String SOURCE_MOCK_WRONG = "MOCK_WRONG";
+    private static final String SOURCE_WRONG_BOOK = "WRONG_BOOK";
+    private static final String SOURCE_AI = "AI";
+
+    private static final String DEFAULT_DIFFICULTY = "中等";
+    private static final String MOCK_WRONG_KNOWLEDGE_POINT = "模考错题强化";
+
+    /** 练习题库所属试卷 ID（02-practice.sql 初始化的“日常练习题库”，exam_question.paper_id 非空约束） */
+    private static final Integer DEFAULT_PRACTICE_PAPER_ID = 9001;
 
     private final ExamQuestionMapper examQuestionMapper;
     private final QuestionContentMapper questionContentMapper;
     private final WrongQuestionMapper wrongQuestionMapper;
     private final PracticeRecordMapper practiceRecordMapper;
     private final PracticeQuestionSupport questionSupport;
+    private final PracticeAiGenerator aiGenerator;
+    private final MockExamRecordMapper mockExamRecordMapper;
+    private final MockAnswerRecordMapper mockAnswerRecordMapper;
+    private final MockQuestionSnapshotMapper mockQuestionSnapshotMapper;
+    private final MockPaperMapper mockPaperMapper;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
 
@@ -68,6 +102,14 @@ public class PracticeServiceImpl implements PracticeService {
                                                         String chapter, String knowledgePoint, String difficulty,
                                                         String keyword) {
         validatePage(page, size);
+        // 进入题库练习前，先把模考等模块产生的错题同步进题库，保证题库数据随练习记录增长
+        if (userId != null) {
+            try {
+                importMockWrongQuestions(userId, 100, null, null);
+            } catch (Exception e) {
+                log.warn("[PRACTICE] 同步模考错题到题库失败: {}", e.getMessage());
+            }
+        }
         LambdaQueryWrapper<ExamQuestion> wrapper = Wrappers.lambdaQuery();
         wrapper.eq(hasText(examSubject), ExamQuestion::getExamSubject, trim(examSubject))
                 .eq(hasText(chapter), ExamQuestion::getChapter, trim(chapter))
@@ -292,8 +334,18 @@ public class PracticeServiceImpl implements PracticeService {
     @Override
     public List<PracticeQuestionVO> similarQuestions(Integer userId, Integer questionId, int limit) {
         ExamQuestion origin = requireQuestion(questionId);
+        QuestionContent originContent = requireContent(origin.getContentId());
         int safeLimit = Math.max(1, Math.min(limit, 20));
 
+        // 专项训练：优先由 AI 围绕这道错题生成同知识点变式题，并落库成为可作答的题目。
+        List<ExamQuestion> generated = generateVariants(origin, originContent, safeLimit);
+        if (!generated.isEmpty()) {
+            List<PracticeQuestionVO> result = assembleQuestions(generated, userId);
+            result.forEach(item -> item.setSource(SOURCE_AI));
+            return result;
+        }
+
+        // AI 不可用时才回退到题库中的同知识点 / 同章节题目。
         List<ExamQuestion> similar = querySimilar(origin, true, safeLimit);
         if (similar.isEmpty()) {
             similar = querySimilar(origin, false, safeLimit);
@@ -304,17 +356,52 @@ public class PracticeServiceImpl implements PracticeService {
                     .ne(ExamQuestion::getId, origin.getId())
                     .last("LIMIT " + safeLimit));
         }
-        return assembleQuestions(similar, userId);
+        List<PracticeQuestionVO> result = assembleQuestions(similar, userId);
+        result.forEach(item -> item.setSource(SOURCE_BANK));
+        return result;
     }
 
+    /**
+     * 每日一练：错题重练 + AI 同知识点变式 + 题库补齐。
+     *
+     * <p>数据来源按业务约定固定为两部分：模考错题（不足时用日常错题补）和
+     * 基于这些错题由 AI 生成的同知识点新题；剩余题量再从题库随机补齐。</p>
+     */
     @Override
     public List<PracticeQuestionVO> dailyQuestions(Integer userId, int count, String examSubject, String difficulty) {
         int safeCount = Math.max(1, Math.min(count, 50));
-        LambdaQueryWrapper<ExamQuestion> wrapper = Wrappers.<ExamQuestion>lambdaQuery()
-                .eq(hasText(examSubject), ExamQuestion::getExamSubject, trim(examSubject))
-                .eq(hasText(difficulty), ExamQuestion::getDifficulty, trim(difficulty))
-                .last("ORDER BY RAND() LIMIT " + safeCount);
-        return assembleQuestions(examQuestionMapper.selectList(wrapper), userId);
+        List<PracticeQuestionVO> result = new ArrayList<>();
+        Set<String> usedTexts = new HashSet<>();
+        Set<Integer> usedIds = new HashSet<>();
+
+        // 1. 模考错题：把用户模考答错的客观题快照导入题库后优先练。
+        int wrongQuota = Math.max(1, safeCount / 3);
+        List<ExamQuestion> mockWrong = importMockWrongQuestions(userId, wrongQuota, examSubject, difficulty);
+        appendQuestions(result, usedTexts, usedIds, mockWrong, userId, SOURCE_MOCK_WRONG);
+
+        // 模考错题不足时，用日常错题本里的错题补齐“错题重练”部分。
+        if (result.size() < wrongQuota) {
+            List<ExamQuestion> wrongBook = loadWrongBookQuestions(userId, wrongQuota - result.size(), examSubject, difficulty);
+            appendQuestions(result, usedTexts, usedIds, wrongBook, userId, SOURCE_WRONG_BOOK);
+        }
+
+        // 2. AI 变式：基于上述错题生成相同知识点的新题（不超过剩余题量）。
+        int aiQuota = Math.min(Math.max(1, safeCount / 3), Math.max(0, safeCount - result.size()));
+        List<ExamQuestion> aiQuestions = generateDailyVariants(userId, mockWrong, aiQuota, examSubject, difficulty);
+        appendQuestions(result, usedTexts, usedIds, aiQuestions, userId, SOURCE_AI);
+
+        // 3. 题库随机补齐，保证题量满足用户设置。
+        if (result.size() < safeCount) {
+            int remain = safeCount - result.size();
+            LambdaQueryWrapper<ExamQuestion> wrapper = Wrappers.<ExamQuestion>lambdaQuery()
+                    .eq(hasText(examSubject), ExamQuestion::getExamSubject, trim(examSubject))
+                    .eq(hasText(difficulty), ExamQuestion::getDifficulty, trim(difficulty))
+                    .notIn(!usedIds.isEmpty(), ExamQuestion::getId, usedIds)
+                    .last("ORDER BY RAND() LIMIT " + remain);
+            appendQuestions(result, usedTexts, usedIds,
+                    examQuestionMapper.selectList(wrapper), userId, SOURCE_BANK);
+        }
+        return result;
     }
 
     @Override
@@ -346,6 +433,291 @@ public class PracticeServiceImpl implements PracticeService {
         vo.setChapters(toListMap(chapterMap));
         vo.setKnowledgePoints(toListMap(pointMap));
         return vo;
+    }
+
+    /** 组装后按 id / 题干去重追加，避免错题、AI 题与题库补齐重复 */
+    private void appendQuestions(List<PracticeQuestionVO> target, Set<String> usedTexts, Set<Integer> usedIds,
+                                 List<ExamQuestion> questions, Integer userId, String source) {
+        for (PracticeQuestionVO vo : assembleQuestions(questions, userId)) {
+            if (!usedIds.add(vo.getId())) {
+                continue;
+            }
+            String text = vo.getQuestionText() == null ? "" : vo.getQuestionText().trim();
+            if (!text.isEmpty() && !usedTexts.add(text)) {
+                continue;
+            }
+            vo.setSource(source);
+            target.add(vo);
+        }
+    }
+
+    /** 围绕原题生成同知识点变式题，并落库为可作答的题库题目 */
+    private List<ExamQuestion> generateVariants(ExamQuestion origin, QuestionContent content, int limit) {
+        List<PracticeAiGenerator.GeneratedQuestion> generated = aiGenerator.generate(
+                origin.getExamSubject(), origin.getChapter(), origin.getKnowledgePoint(),
+                content.getQuestionText(), content.getRefAnswer(), limit);
+        List<ExamQuestion> result = new ArrayList<>();
+        for (PracticeAiGenerator.GeneratedQuestion item : generated) {
+            result.add(persistGenerated(origin, item));
+        }
+        return result;
+    }
+
+    /** 日常训练中的 AI 部分：优先基于模考错题，没有模考错题时基于错题本错题 */
+    private List<ExamQuestion> generateDailyVariants(Integer userId, List<ExamQuestion> mockWrong, int quota,
+                                                     String examSubject, String difficulty) {
+        if (!aiGenerator.isEnabled() || quota <= 0) {
+            return List.of();
+        }
+        List<ExamQuestion> origins = new ArrayList<>();
+        if (mockWrong != null && !mockWrong.isEmpty()) {
+            origins.addAll(mockWrong);
+        } else {
+            origins.addAll(loadWrongBookQuestions(userId, 2, examSubject, difficulty));
+        }
+        if (origins.isEmpty()) {
+            return List.of();
+        }
+        List<ExamQuestion> result = new ArrayList<>();
+        int originCount = Math.min(origins.size(), 2);
+        int perOrigin = Math.max(1, (int) Math.ceil((double) quota / originCount));
+        for (int i = 0; i < originCount && result.size() < quota; i++) {
+            ExamQuestion origin = origins.get(i);
+            QuestionContent content = origin.getContentId() == null ? null
+                    : questionContentMapper.selectById(origin.getContentId());
+            if (content == null) {
+                continue;
+            }
+            int need = Math.min(perOrigin, quota - result.size());
+            result.addAll(generateVariants(origin, content, need));
+        }
+        return result;
+    }
+
+    private ExamQuestion persistGenerated(ExamQuestion origin, PracticeAiGenerator.GeneratedQuestion generated) {
+        String text = generated.getQuestionText() == null ? "" : generated.getQuestionText().trim();
+        if (text.isEmpty()) {
+            throw new BusinessException(500, "AI 生成的题目内容为空");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        QuestionContent content = findContentByText(text);
+        if (content == null) {
+            content = new QuestionContent();
+            content.setQuestionText(text);
+            content.setOptionInfo(toOptionJson(generated.getOptions()));
+            content.setRefAnswer(generated.getAnswer());
+            content.setAnalysis(generated.getAnalysis());
+            content.setCreateTime(now);
+            content.setUpdateTime(now);
+            questionContentMapper.insert(content);
+        }
+        ExamQuestion question = findQuestionByContentId(content.getId());
+        if (question != null) {
+            return question;
+        }
+        question = new ExamQuestion();
+        question.setPaperId(DEFAULT_PRACTICE_PAPER_ID);
+        question.setContentId(content.getId());
+        question.setExamSubject(origin.getExamSubject());
+        question.setChapter(origin.getChapter());
+        question.setKnowledgePoint(hasText(generated.getKnowledgePoint())
+                ? generated.getKnowledgePoint().trim() : origin.getKnowledgePoint());
+        question.setQType("单选题");
+        question.setDifficulty(hasText(origin.getDifficulty()) ? origin.getDifficulty() : DEFAULT_DIFFICULTY);
+        question.setScore(origin.getScore());
+        question.setCreateTime(now);
+        question.setUpdateTime(now);
+        examQuestionMapper.insert(question);
+        return question;
+    }
+
+    /**
+     * 把用户模考答错的单选题快照导入刷题题库，作为“日常训练来自模考错题”的数据来源。
+     * 通过题干判重，重复调用不会产生重复题目。
+     */
+    private List<ExamQuestion> importMockWrongQuestions(Integer userId, int limit,
+                                                        String examSubject, String difficulty) {
+        if (userId == null || limit <= 0) {
+            return List.of();
+        }
+        List<MockExamRecord> exams = mockExamRecordMapper.selectList(Wrappers.<MockExamRecord>lambdaQuery()
+                .eq(MockExamRecord::getUserId, userId)
+                .orderByDesc(MockExamRecord::getId));
+        if (exams.isEmpty()) {
+            return List.of();
+        }
+        List<Integer> examIds = exams.stream().map(MockExamRecord::getId)
+                .filter(Objects::nonNull).toList();
+        if (examIds.isEmpty()) {
+            return List.of();
+        }
+        List<MockAnswerRecord> wrongAnswers = mockAnswerRecordMapper.selectList(Wrappers.<MockAnswerRecord>lambdaQuery()
+                .in(MockAnswerRecord::getMockExamId, examIds)
+                .eq(MockAnswerRecord::getIsCorrect, Boolean.FALSE)
+                .orderByDesc(MockAnswerRecord::getId));
+        if (wrongAnswers.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Integer> paperIds = wrongAnswers.stream().map(MockAnswerRecord::getPaperId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Integer, String> paperSubjects = new HashMap<>();
+        if (!paperIds.isEmpty()) {
+            for (MockPaper paper : mockPaperMapper.selectBatchIds(paperIds)) {
+                paperSubjects.put(paper.getId(), paper.getExamSubject());
+            }
+        }
+        Map<Integer, Integer> snapshotPaper = new HashMap<>();
+        LinkedHashSet<Integer> snapshotIds = new LinkedHashSet<>();
+        for (MockAnswerRecord answer : wrongAnswers) {
+            Integer snapshotId = answer.getQuestionId();
+            if (snapshotId == null) {
+                continue;
+            }
+            snapshotPaper.putIfAbsent(snapshotId, answer.getPaperId());
+            snapshotIds.add(snapshotId);
+            if (snapshotIds.size() >= limit * 4) {
+                break;
+            }
+        }
+        if (snapshotIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, MockQuestionSnapshot> snapshots = mockQuestionSnapshotMapper.selectBatchIds(snapshotIds)
+                .stream().collect(Collectors.toMap(MockQuestionSnapshot::getId, Function.identity(), (a, b) -> a));
+
+        List<ExamQuestion> result = new ArrayList<>();
+        for (Integer snapshotId : snapshotIds) {
+            if (result.size() >= limit) {
+                break;
+            }
+            MockQuestionSnapshot snapshot = snapshots.get(snapshotId);
+            if (snapshot == null || snapshot.getQuestionText() == null || snapshot.getQuestionText().isBlank()) {
+                continue;
+            }
+            String qType = snapshot.getQType() == null ? "" : snapshot.getQType().trim().toUpperCase(Locale.ROOT);
+            // 只导入选项键为 A-H 的客观题（单选/多选）；判断题键位为 T/F、主观题无法点选作答，不混入刷题页
+            if (!"SINGLE".equals(qType) && !"MULTIPLE".equals(qType)) {
+                continue;
+            }
+            Integer paperId = snapshotPaper.get(snapshotId);
+            String subject = paperId == null ? null : paperSubjects.get(paperId);
+            if (hasText(examSubject) && !trim(examSubject).equals(subject)) {
+                continue;
+            }
+            if (hasText(difficulty) && !trim(difficulty).equals(DEFAULT_DIFFICULTY)) {
+                continue;
+            }
+            result.add(importSnapshot(snapshot, subject));
+        }
+        return result;
+    }
+
+    private ExamQuestion importSnapshot(MockQuestionSnapshot snapshot, String subject) {
+        LocalDateTime now = LocalDateTime.now();
+        QuestionContent content = findContentByText(snapshot.getQuestionText());
+        if (content == null) {
+            content = new QuestionContent();
+            content.setQuestionText(snapshot.getQuestionText());
+            content.setOptionInfo(snapshot.getOptionsJson());
+            content.setRefAnswer(snapshot.getReferenceAnswer());
+            content.setAnalysis(snapshot.getAnalysis());
+            content.setCreateTime(now);
+            content.setUpdateTime(now);
+            questionContentMapper.insert(content);
+        }
+        ExamQuestion question = findQuestionByContentId(content.getId());
+        if (question != null) {
+            return question;
+        }
+        question = new ExamQuestion();
+        question.setPaperId(DEFAULT_PRACTICE_PAPER_ID);
+        question.setContentId(content.getId());
+        question.setExamSubject(subject);
+        question.setChapter("模考错题");
+        question.setKnowledgePoint(MOCK_WRONG_KNOWLEDGE_POINT);
+        question.setQType(snapshot.getQType() != null
+                && "MULTIPLE".equalsIgnoreCase(snapshot.getQType().trim()) ? "多选题" : "单选题");
+        question.setDifficulty(DEFAULT_DIFFICULTY);
+        question.setScore(snapshot.getScore());
+        question.setCreateTime(now);
+        question.setUpdateTime(now);
+        examQuestionMapper.insert(question);
+        return question;
+    }
+
+    /** 用户错题本中尚未掌握的题目，作为错题重练来源 */
+    private List<ExamQuestion> loadWrongBookQuestions(Integer userId, int limit,
+                                                      String examSubject, String difficulty) {
+        if (userId == null || limit <= 0) {
+            return List.of();
+        }
+        List<WrongQuestion> wrongs = wrongQuestionMapper.selectList(Wrappers.<WrongQuestion>lambdaQuery()
+                .eq(WrongQuestion::getUserId, userId)
+                .ne(WrongQuestion::getMasteryLevel, MASTERY_MASTERED)
+                .orderByDesc(WrongQuestion::getId));
+        if (wrongs.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<Integer> questionIds = wrongs.stream().map(WrongQuestion::getQuestionId)
+                .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        if (questionIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, ExamQuestion> questionMap = examQuestionMapper.selectBatchIds(questionIds).stream()
+                .collect(Collectors.toMap(ExamQuestion::getId, Function.identity(), (a, b) -> a));
+        List<ExamQuestion> result = new ArrayList<>();
+        for (Integer questionId : questionIds) {
+            if (result.size() >= limit) {
+                break;
+            }
+            ExamQuestion question = questionMap.get(questionId);
+            if (question == null) {
+                continue;
+            }
+            if (hasText(examSubject) && !trim(examSubject).equals(question.getExamSubject())) {
+                continue;
+            }
+            if (hasText(difficulty) && !trim(difficulty).equals(question.getDifficulty())) {
+                continue;
+            }
+            result.add(question);
+        }
+        return result;
+    }
+
+    private QuestionContent findContentByText(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        List<QuestionContent> list = questionContentMapper.selectList(Wrappers.<QuestionContent>lambdaQuery()
+                .eq(QuestionContent::getQuestionText, text)
+                .orderByAsc(QuestionContent::getId)
+                .last("LIMIT 1"));
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    private ExamQuestion findQuestionByContentId(Integer contentId) {
+        if (contentId == null) {
+            return null;
+        }
+        List<ExamQuestion> list = examQuestionMapper.selectList(Wrappers.<ExamQuestion>lambdaQuery()
+                .eq(ExamQuestion::getContentId, contentId)
+                .orderByAsc(ExamQuestion::getId)
+                .last("LIMIT 1"));
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    private String toOptionJson(List<QuestionOptionVO> options) {
+        ArrayNode array = objectMapper.createArrayNode();
+        if (options != null) {
+            for (QuestionOptionVO option : options) {
+                ObjectNode node = array.addObject();
+                node.put("key", option.getKey());
+                node.put("text", option.getText());
+            }
+        }
+        return array.toString();
     }
 
     private List<ExamQuestion> querySimilar(ExamQuestion origin, boolean byKnowledgePoint, int limit) {
@@ -404,6 +776,7 @@ public class PracticeServiceImpl implements PracticeService {
         vo.setQuestionText(content.getQuestionText());
         vo.setOptions(questionSupport.parseOptions(content.getOptionInfo()));
         vo.setWrong(wrong);
+        vo.setSource(SOURCE_BANK);
         return vo;
     }
 

@@ -4,6 +4,7 @@ import com.demo.scaffoldbackend.common.result.PageResult;
 import com.demo.scaffoldbackend.common.result.Result;
 import com.demo.scaffoldbackend.dto.SchoolMajorDTO;
 import com.demo.scaffoldbackend.vo.SchoolMajorVO;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,14 +42,14 @@ public class SchoolController {
     /** 新增院校专业 */
     @PostMapping
     @PreAuthorize("hasAuthority('school:manage')")
-    public Result<SchoolMajorVO> create(@RequestBody SchoolMajorDTO schoolMajorDTO) {
+    public Result<SchoolMajorVO> create(@Valid @RequestBody SchoolMajorDTO schoolMajorDTO) {
         return null;
     }
 
     /** 更新院校专业 */
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('school:manage')")
-    public Result<SchoolMajorVO> update(@PathVariable Integer id, @RequestBody SchoolMajorDTO schoolMajorDTO) {
+    public Result<SchoolMajorVO> update(@PathVariable Integer id, @Valid @RequestBody SchoolMajorDTO schoolMajorDTO) {
         return null;
     }
 
