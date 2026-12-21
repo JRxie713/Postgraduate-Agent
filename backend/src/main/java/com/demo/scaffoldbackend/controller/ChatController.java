@@ -203,6 +203,7 @@ public class ChatController {
      * OSS 模式不会生成该地址。
      */
     @GetMapping("/files/raw")
+    @PreAuthorize("permitAll()")
     public ResponseEntity<Resource> raw(@RequestParam String token,
                                         @RequestParam(required = false) String name,
                                         @RequestParam(required = false, defaultValue = "0") int inline) {
